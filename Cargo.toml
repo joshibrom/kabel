@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/kabel-core", "crates/kabel-cli"]
+resolver = "2"
