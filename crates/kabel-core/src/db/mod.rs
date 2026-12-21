@@ -7,18 +7,32 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use crate::storage::get_project_dirs;
+use crate::{db::migrations::MigrationError, storage::get_project_dirs};
+
+pub mod migrations;
 
 pub const DATABASE_FILE_NAME: &str = "project.db";
 
 #[derive(thiserror::Error, Debug)]
 pub enum DatabaseError {
+    #[error("MigrationError: {0}")]
+    Migration(#[from] MigrationError),
     #[error("RusqliteError: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("IOError: {0}")]
     Io(#[from] std::io::Error),
 }
 
+/// Opens a new connection to the database.
+///
+/// This function opens a new mutable connection to the database and runs
+/// migrations, if any, to ensure that the database is in sync with the
+/// application's expected code.
+///
+/// ## Errors
+///
+/// Returns an error if the database cannot be opened, mutated, or if the
+/// database version is newer than this application supports.
 pub fn open() -> Result<Connection, DatabaseError> {
     let path = get_path()?;
     if let Some(parent) = path.parent() {
@@ -27,11 +41,17 @@ pub fn open() -> Result<Connection, DatabaseError> {
     let mut conn = rusqlite::Connection::open(path)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
 
-    // TODO: run migrations
+    migrations::run(&mut conn)?;
 
     Ok(conn)
 }
 
+/// Gets the filesystem path to the database.
+///
+/// ## Errors
+///
+/// Returns an error if the path to the database cannot be computed (ex.
+/// because the platform does not support a user data directory).
 pub fn get_path() -> Result<PathBuf, DatabaseError> {
     let base = get_project_dirs()
         .ok_or(DatabaseError::Io(std::io::Error::new(
