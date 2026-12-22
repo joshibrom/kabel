@@ -1,4 +1,7 @@
-use kabel_core::db::{self, models::Panel};
+use kabel_core::{
+    db::{self, models::Panel},
+    storage::config::Config,
+};
 
 use crate::{actions::ActionResult, cmd::PanelAddCommandArgs};
 
@@ -11,7 +14,7 @@ pub fn add(args: PanelAddCommandArgs) -> ActionResult {
         .with_slot_count(args.slots)
         .with_parent_breaker(args.parent)
         .with_notes(args.notes);
-    let conn = db::open()?;
+    let conn = Config::load()?.open_database(None)?;
     db::repositories::panel::add_panel(&conn, &panel)?;
 
     println!("Created panel '{}' (id '{}')", panel.name, panel.id);

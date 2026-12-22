@@ -13,8 +13,6 @@ pub mod migrations;
 pub mod models;
 pub mod repositories;
 
-pub const DATABASE_FILE_NAME: &str = "project.db";
-
 #[derive(thiserror::Error, Debug)]
 pub enum DatabaseError {
     #[error("MigrationError: {0}")]
@@ -35,8 +33,8 @@ pub enum DatabaseError {
 ///
 /// Returns an error if the database cannot be opened, mutated, or if the
 /// database version is newer than this application supports.
-pub fn open() -> Result<Connection, DatabaseError> {
-    let path = get_path()?;
+pub fn open(database_name: &str) -> Result<Connection, DatabaseError> {
+    let path = get_path(database_name)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(DatabaseError::Io)?;
     }
@@ -54,7 +52,7 @@ pub fn open() -> Result<Connection, DatabaseError> {
 ///
 /// Returns an error if the path to the database cannot be computed (ex.
 /// because the platform does not support a user data directory).
-pub fn get_path() -> Result<PathBuf, DatabaseError> {
+pub fn get_path(database_name: &str) -> Result<PathBuf, DatabaseError> {
     let base = get_project_dirs()
         .ok_or(DatabaseError::Io(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
@@ -62,5 +60,5 @@ pub fn get_path() -> Result<PathBuf, DatabaseError> {
         )))?
         .data_dir()
         .to_owned();
-    Ok(base.join(DATABASE_FILE_NAME))
+    Ok(base.join("projects").join(database_name))
 }
