@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+serde.workspace = true
 thiserror.workspace = true
 directories = "6.0.0"
 rusqlite = "0.44.0"
+strum = { version = "0.28.0", features = ["derive"] }
