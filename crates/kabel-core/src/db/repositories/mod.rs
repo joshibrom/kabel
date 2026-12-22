@@ -1,5 +1,4 @@
-use serde::de::DeserializeOwned;
-use serde_rusqlite::from_rows;
+use rusqlite::{Rows, fallible_iterator::FallibleIterator};
 
 use crate::db::DatabaseError;
 
@@ -7,9 +6,9 @@ pub mod panel;
 
 type ActionResult<T> = Result<T, DatabaseError>;
 
-fn rows_as_t<T>(rows: rusqlite::Rows) -> ActionResult<Vec<T>>
+fn collect_rows<'rs, T>(rows: Rows<'rs>) -> ActionResult<Vec<T>>
 where
-    T: DeserializeOwned,
+    T: for<'r> TryFrom<&'r rusqlite::Row<'r>, Error = rusqlite::Error>,
 {
-    Ok(from_rows::<T>(rows).collect::<Result<Vec<T>, _>>()?)
+    Ok(rows.map(|row| row.try_into()).collect::<Vec<T>>()?)
 }

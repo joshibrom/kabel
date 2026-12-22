@@ -211,7 +211,6 @@ dependencies = [
  "directories",
  "rusqlite",
  "serde",
- "serde_rusqlite",
  "strum",
  "thiserror",
 ]
@@ -339,16 +338,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "serde_rusqlite"
-version = "0.46.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35fe381472ba073f83b6aa63d8ea09378876c0045b2d4de2fdb33345ebb87a7c"
-dependencies = [
- "rusqlite",
- "serde_core",
 ]
 
 [[package]]

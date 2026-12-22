@@ -1,3 +1,4 @@
+use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrumDisplay, EnumString};
 
@@ -65,6 +66,25 @@ impl Panel {
     pub fn with_notes(mut self, notes: Option<impl Into<String>>) -> Self {
         self.notes = notes.map(Into::into);
         self
+    }
+}
+
+impl TryFrom<&Row<'_>> for Panel {
+    type Error = rusqlite::Error;
+
+    fn try_from(value: &Row<'_>) -> Result<Self, Self::Error> {
+        let model = Self {
+            id: value.get(0)?,
+            name: value.get(1)?,
+            location: value.get(2)?,
+            bus_rating_amps: value.get(3)?,
+            voltage: value.get(4)?,
+            phases: value.get(5)?,
+            slot_count: value.get(6)?,
+            parent_breaker_id: value.get(7)?,
+            notes: value.get(8)?,
+        };
+        Ok(model)
     }
 }
 

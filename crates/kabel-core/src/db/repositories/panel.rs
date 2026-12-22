@@ -2,12 +2,12 @@ use rusqlite::{Connection, params};
 
 use crate::db::{
     models::Panel,
-    repositories::{ActionResult, rows_as_t},
+    repositories::{ActionResult, collect_rows},
 };
 
 pub fn get_panels(conn: &Connection) -> ActionResult<Vec<Panel>> {
     let mut stmt = conn.prepare("SELECT * FROM panels")?;
-    rows_as_t(stmt.query([])?)
+    collect_rows(stmt.query([])?)
 }
 
 pub fn add_panel(conn: &Connection, panel: &Panel) -> ActionResult<()> {
