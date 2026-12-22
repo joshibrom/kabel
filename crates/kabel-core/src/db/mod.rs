@@ -3,11 +3,11 @@
 //! This module handles interations with the database from initialization to
 //! queries.
 
-use std::path::PathBuf;
+use std::path::Path;
 
-use rusqlite::Connection;
+pub use rusqlite::Connection;
 
-use crate::{db::migrations::MigrationError, storage::get_project_dirs};
+use crate::db::migrations::MigrationError;
 
 pub mod migrations;
 pub mod models;
@@ -23,42 +23,81 @@ pub enum DatabaseError {
     Io(#[from] std::io::Error),
 }
 
-/// Opens a new connection to the database.
-///
-/// This function opens a new mutable connection to the database and runs
-/// migrations, if any, to ensure that the database is in sync with the
-/// application's expected code.
+/// Opens a SQLite database at `path`, creating parent directories if needed,
+/// enabling foreign keys, and running pending migrations.
 ///
 /// ## Errors
 ///
-/// Returns an error if the database cannot be opened, mutated, or if the
-/// database version is newer than this application supports.
-pub fn open(database_name: &str) -> Result<Connection, DatabaseError> {
-    let path = get_path(database_name)?;
-    if let Some(parent) = path.parent() {
+/// Returns an error if directories cannot be created, the database cannot be
+/// opened or mutated, or if the database version is newer than this
+/// application supports.
+pub fn open_path(path: &Path) -> Result<Connection, DatabaseError> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         std::fs::create_dir_all(parent).map_err(DatabaseError::Io)?;
     }
-    let mut conn = rusqlite::Connection::open(path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-
-    migrations::run(&mut conn)?;
+    let mut conn = Connection::open(path)?;
+    init_connection(&mut conn)?;
 
     Ok(conn)
 }
 
-/// Gets the filesystem path to the database.
+/// Opens an in-memory SQLite database with foreign keys enabled and pending
+/// migrations applied.
 ///
 /// ## Errors
 ///
-/// Returns an error if the path to the database cannot be computed (ex.
-/// because the platform does not support a user data directory).
-pub fn get_path(database_name: &str) -> Result<PathBuf, DatabaseError> {
-    let base = get_project_dirs()
-        .ok_or(DatabaseError::Io(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "unable to find a HOME directory",
-        )))?
-        .data_dir()
-        .to_owned();
-    Ok(base.join("projects").join(database_name))
+/// Returns an error if the database cannot be initialized or migrations fail.
+pub fn open_in_memory() -> Result<Connection, DatabaseError> {
+    let mut conn = Connection::open_in_memory()?;
+    init_connection(&mut conn)?;
+
+    Ok(conn)
+}
+
+fn init_connection(conn: &mut Connection) -> Result<(), DatabaseError> {
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    migrations::run(conn)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_in_memory_enables_foreign_keys_and_runs_migrations() {
+        let conn = open_in_memory().expect("in-memory db should open");
+        let fk_enabled: i64 = conn
+            .query_row("PRAGMA foreign_keys;", [], |row| row.get(0))
+            .expect("foreign_keys pragma should be readable");
+        let user_version: u32 = conn
+            .query_row("PRAGMA user_version;", [], |row| row.get(0))
+            .expect("user_version pragma should be readable");
+
+        assert_eq!(fk_enabled, 1);
+        assert!(user_version >= 1);
+    }
+
+    #[test]
+    fn open_path_creates_parent_directories_and_database_file() {
+        let unique = format!(
+            "kabel-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let db_path = dir.join("nested").join("test.db");
+
+        let conn = open_path(&db_path).expect("file db should open");
+        drop(conn);
+
+        assert!(db_path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

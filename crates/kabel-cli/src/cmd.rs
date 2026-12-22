@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, builder::TypedValueParser};
 
 #[derive(Parser, Debug)]
@@ -7,6 +9,21 @@ use clap::{Parser, Subcommand, builder::TypedValueParser};
     about = "Tracking system for electrical wiring"
 )]
 pub struct Cli {
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "db",
+        help = "Project name from config to target"
+    )]
+    pub project: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        help = "Path to a SQLite database file (bypasses project config)"
+    )]
+    pub db: Option<PathBuf>,
+
     #[command(subcommand)]
     pub command: Commands,
 }

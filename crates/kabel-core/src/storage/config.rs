@@ -19,7 +19,8 @@ impl Config {
             .get(id)
             .ok_or_else(|| ConfigError::ProjectDNE(id.to_owned()))?;
 
-        Ok(db::open(&project.database_name)?)
+        let path = super::project_db_path(&project.database_name)?;
+        Ok(db::open_path(&path)?)
     }
 
     /// Returns the standard filename for the file (ex. "config.toml")
