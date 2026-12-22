@@ -10,6 +10,8 @@ use rusqlite::Connection;
 use crate::{db::migrations::MigrationError, storage::get_project_dirs};
 
 pub mod migrations;
+pub mod models;
+pub mod repositories;
 
 pub const DATABASE_FILE_NAME: &str = "project.db";
 
@@ -17,6 +19,8 @@ pub const DATABASE_FILE_NAME: &str = "project.db";
 pub enum DatabaseError {
     #[error("MigrationError: {0}")]
     Migration(#[from] MigrationError),
+    #[error("SerdeError: {0}")]
+    Serde(#[from] serde_rusqlite::Error),
     #[error("RusqliteError: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("IOError: {0}")]
