@@ -1,3 +1,5 @@
+//! Panel and subpanel domain types and validation rules.
+
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
@@ -5,6 +7,7 @@ use crate::domain::{
     wiring::{InstallStatus, WiringSpec},
 };
 
+/// A persisted US 120/240V split-phase electrical panel or subpanel.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Panel {
     pub id: DbKey,
@@ -23,6 +26,7 @@ pub struct Panel {
     pub timestamps: Timestamps,
 }
 
+/// Input payload for creating a new [`Panel`].
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct NewPanel {
     pub code: String,
@@ -39,6 +43,7 @@ pub struct NewPanel {
     pub notes: Option<String>,
 }
 
+/// Errors produced when validating a [`Panel`] or [`NewPanel`].
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum PanelValidationError {
     #[error("panel code cannot be empty")]

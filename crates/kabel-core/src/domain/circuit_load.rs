@@ -1,7 +1,10 @@
+//! Circuit load domain models, power conversions, and NEC capacity warnings.
+
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{DbKey, Timestamps, branch_circuit::Voltage};
 
+/// A persisted electrical load or group of identical fixtures on a [`BranchCircuit`](super::branch_circuit::BranchCircuit).
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct CircuitLoad {
     pub id: DbKey,
@@ -26,6 +29,11 @@ impl CircuitLoad {
         validate_load_fields(&self.name, self.quantity, self.watts_each, self.amps_each)
     }
 
+    /// Computes total connected current in amps at `circuit_voltage`.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`LoadValidationError`] if the load's draw fields are invalid.
     pub fn total_amps(&self, circuit_voltage: Voltage) -> Result<f64, LoadValidationError> {
         compute_total_amps(
             self.quantity,
@@ -35,11 +43,21 @@ impl CircuitLoad {
         )
     }
 
+    /// Computes NEC-weighted current in amps (`125%` when `continuous` is `true`).
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`LoadValidationError`] if the load's draw fields are invalid.
     pub fn effective_amps(&self, circuit_voltage: Voltage) -> Result<f64, LoadValidationError> {
         let amps = self.total_amps(circuit_voltage)?;
         Ok(if self.continuous { amps * 1.25 } else { amps })
     }
 
+    /// Computes total connected apparent power in VA (watts) at `circuit_voltage`.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`LoadValidationError`] if the load's draw fields are invalid.
     pub fn total_va(&self, circuit_voltage: Voltage) -> Result<f64, LoadValidationError> {
         compute_total_va(
             self.quantity,
@@ -50,6 +68,7 @@ impl CircuitLoad {
     }
 }
 
+/// Input payload for creating a new [`CircuitLoad`].
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct NewCircuitLoad {
     pub circuit_id: DbKey,
@@ -73,6 +92,7 @@ impl NewCircuitLoad {
     }
 }
 
+/// Errors produced when validating a [`CircuitLoad`] or [`NewCircuitLoad`].
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum LoadValidationError {
     #[error("load name cannot be empty")]
@@ -87,6 +107,7 @@ pub enum LoadValidationError {
     InvalidAmps,
 }
 
+/// Non-fatal NEC capacity warnings emitted when evaluating circuit loads.
 #[derive(thiserror::Error, Debug, Clone, PartialEq)]
 pub enum LoadWarning {
     #[error(
@@ -156,6 +177,10 @@ fn compute_total_va(
 
 /// Computes total NEC continuous-weighted demand (`125%` continuous + `100%`
 /// non-continuous) and emits a warning if it exceeds `breaker_amps`.
+///
+/// ## Errors
+///
+/// Returns a [`LoadValidationError`] if any load contains invalid draw fields.
 pub fn check_circuit_capacity(
     loads: &[CircuitLoad],
     circuit_voltage: Voltage,

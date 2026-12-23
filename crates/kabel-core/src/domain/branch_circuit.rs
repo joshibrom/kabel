@@ -1,3 +1,5 @@
+//! Branch circuit domain types, breaker compatibility checks, and wiring warnings.
+
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
@@ -7,6 +9,7 @@ use crate::domain::{
     wiring::{InstallStatus, WiringSpec},
 };
 
+/// A persisted branch circuit fed 1:1 by a [`Breaker`].
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct BranchCircuit {
     pub id: DbKey,
@@ -37,6 +40,7 @@ impl BranchCircuit {
     }
 }
 
+/// Nominal circuit voltage within a US 120/240V split-phase system.
 #[derive(EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[strum(ascii_case_insensitive)]
 pub enum Voltage {
@@ -61,6 +65,7 @@ impl Voltage {
     }
 }
 
+/// Input payload for creating a new [`BranchCircuit`].
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct NewBranchCircuit {
     pub breaker_id: DbKey,
@@ -88,6 +93,7 @@ impl NewBranchCircuit {
     }
 }
 
+/// Errors produced when validating a [`BranchCircuit`] or its breaker attachment.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum CircuitValidationError {
     #[error("circuit tag cannot be empty")]
@@ -104,6 +110,7 @@ pub enum CircuitValidationError {
     TwoPoleRequiredForVoltage(Voltage),
 }
 
+/// Non-fatal electrical warnings emitted for a branch circuit.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum CircuitWarning {
     #[error(

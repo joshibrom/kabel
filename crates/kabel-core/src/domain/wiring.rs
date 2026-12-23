@@ -1,6 +1,9 @@
+//! Shared conductor, cable, raceway, installation status, and NEC ampacity models.
+
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
+/// Physical conductor and raceway specification shared by branch circuits and subpanel feeders.
 #[derive(Deserialize, Serialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct WiringSpec {
     pub wire_gauge: Option<WireGauge>,
@@ -11,6 +14,11 @@ pub struct WiringSpec {
 }
 
 impl WiringSpec {
+    /// Returns the maximum permitted standard OCPD rating in amps using NEC
+    /// 240.4(D) small-conductor rules first, then NEC Table 310.16.
+    ///
+    /// Falls back conservatively to [`TempRating::C60`] when `cable_type` is
+    /// omitted and [`ConductorMaterial::Copper`] when `conductor_material` is omitted.
     pub fn max_breaker_amps(&self) -> Option<u32> {
         let gauge = self.wire_gauge?;
         let material = self.conductor_material.unwrap_or_default();
@@ -22,12 +30,15 @@ impl WiringSpec {
             .or_else(|| table_310_16_ampacity(gauge, material, temp))
     }
 
+    /// Returns `Some(max_amps)` if `breaker_amps` exceeds the conductor's
+    /// maximum rating from [`WiringSpec::max_breaker_amps`].
     pub fn exceeds_ampacity(&self, breaker_amps: u32) -> Option<u32> {
         let max_amps = self.max_breaker_amps()?;
         (breaker_amps > max_amps).then_some(max_amps)
     }
 }
 
+/// Installation lifecycle status for a branch circuit or subpanel feeder.
 #[derive(
     EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq,
 )]
@@ -41,6 +52,7 @@ pub enum InstallStatus {
     Energized,
 }
 
+/// American Wire Gauge (AWG) conductor size.
 #[derive(EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireGauge {
     #[serde(rename = "18")]
@@ -91,6 +103,7 @@ pub enum WireGauge {
     // TODO: Support kcmil
 }
 
+/// Cable or conductor wiring method.
 #[derive(EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[strum(ascii_case_insensitive)]
 pub enum CableType {
@@ -115,6 +128,8 @@ pub enum CableType {
 }
 
 impl CableType {
+    /// Returns the governing NEC Table 310.16 temperature column considering
+    /// cable-specific rules and standard 75°C equipment termination limits.
     pub const fn effective_temp_rating(self) -> TempRating {
         match self {
             Self::NmB | Self::UfB => TempRating::C60,
@@ -123,6 +138,7 @@ impl CableType {
     }
 }
 
+/// Conductor metal type.
 #[derive(
     EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq,
 )]
@@ -136,6 +152,7 @@ pub enum ConductorMaterial {
     Aluminum,
 }
 
+/// NEC Table 310.16 insulation/termination temperature rating column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TempRating {
     C60,
@@ -143,6 +160,8 @@ pub enum TempRating {
     C90,
 }
 
+/// Looks up allowable ampacity from NEC 2023 Table 310.16 (at most three
+/// current-carrying conductors in raceway/cable/earth at 30°C ambient).
 pub const fn table_310_16_ampacity(
     gauge: WireGauge,
     material: ConductorMaterial,
@@ -292,6 +311,7 @@ pub const fn table_310_16_ampacity(
     }
 }
 
+/// Looks up NEC 240.4(D) small-conductor overcurrent protection limits.
 pub const fn table_240_4_d_ampacity(gauge: WireGauge, material: ConductorMaterial) -> Option<u32> {
     match material {
         ConductorMaterial::Copper => match gauge {

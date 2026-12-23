@@ -1,13 +1,19 @@
+//! Breaker and slot-consuming panel device models and placement rules.
+
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
 use crate::domain::{DbKey, Timestamps};
 
+/// Models any panel-mounted device that occupies one or more US split-phase breaker slots.
 pub trait ConsumesSlots {
+    /// Returns the 1-indexed starting breaker slot on the panel.
     fn slot_start(&self) -> u32;
 
+    /// Returns whether the device occupies 1 or 2 poles.
     fn pole_count(&self) -> PoleCount;
 
+    /// Returns all physical panel slots occupied by this device (`[s]` for 1-pole, `[s, s + 2]` for 2-pole).
     fn occupied_slots(&self) -> Vec<u32> {
         let slot_start = self.slot_start();
         match self.pole_count() {
@@ -17,6 +23,7 @@ pub trait ConsumesSlots {
     }
 }
 
+/// A persisted breaker or panel-mounted slot device (such as a PoN SPD).
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Breaker {
     pub id: DbKey,
@@ -34,6 +41,11 @@ pub struct Breaker {
 }
 
 impl Breaker {
+    /// Validates intrinsic breaker fields before updating in the database.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`BreakerValidationError`] if slot, pole, or amperage rules are violated.
     pub fn validate(&self) -> Result<(), BreakerValidationError> {
         validate_breaker_fields(
             self.slot_start,
@@ -55,6 +67,7 @@ impl ConsumesSlots for Breaker {
     }
 }
 
+/// Input payload for creating a new [`Breaker`].
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct NewBreaker {
     pub panel_id: DbKey,
@@ -70,6 +83,11 @@ pub struct NewBreaker {
 }
 
 impl NewBreaker {
+    /// Validates intrinsic breaker fields before inserting into the database.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`BreakerValidationError`] if slot, pole, or amperage rules are violated.
     pub fn validate(&self) -> Result<(), BreakerValidationError> {
         validate_breaker_fields(
             self.slot_start,
@@ -91,6 +109,7 @@ impl ConsumesSlots for NewBreaker {
     }
 }
 
+/// Position within a panel slot (`Full` for standard breakers, `A`/`B` for tandem halves).
 #[derive(
     EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq,
 )]
@@ -103,6 +122,7 @@ pub enum SubSlot {
     B,
 }
 
+/// Number of bus poles occupied by a breaker on a US 120/240V split-phase panel.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PoleCount {
@@ -123,6 +143,7 @@ impl TryFrom<u32> for PoleCount {
     }
 }
 
+/// Functional category of a panel-mounted breaker or device.
 #[derive(
     EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq,
 )]
@@ -138,6 +159,7 @@ pub enum BreakerType {
     Spd,
 }
 
+/// Errors produced when validating a [`Breaker`] or its placement in a panel.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum BreakerValidationError {
     #[error("starting slot cannot be zero")]
@@ -162,6 +184,11 @@ pub enum BreakerValidationError {
 
 /// Validates that a breaker fits within `panel_slots`, respects PoN support,
 /// and does not overlap any `existing` breakers on the same panel.
+///
+/// ## Errors
+///
+/// Returns a [`BreakerValidationError`] if any occupied slot is out of bounds,
+/// overlaps an existing breaker, or requires PoN on a non-PoN panel.
 pub fn validate_panel_placement<B>(
     candidate: &B,
     candidate_sub_slot: SubSlot,
