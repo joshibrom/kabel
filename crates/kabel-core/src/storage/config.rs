@@ -12,6 +12,19 @@ pub struct Config {
 }
 
 impl Config {
+    /// Creates an initial config whose `default_project` is `name`.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `name` is invalid.
+    pub fn with_default_project(name: &str) -> Result<Self, ConfigError> {
+        let (id, project) = Project::create(name)?;
+        Ok(Self {
+            default_project: id.clone(),
+            projects: HashMap::from([(id, project)]),
+        })
+    }
+
     /// Looks up a configured project by ID, falling back to `default_project`.
     ///
     /// ## Errors
@@ -142,6 +155,9 @@ pub enum ConfigError {
     /// A project is referenced that does not exist.
     #[error("project '{0}' does not exist")]
     ProjectDNE(String),
+    /// A supplied project name cannot be used as a valid project ID/filename.
+    #[error("invalid project name '{0}'")]
+    InvalidProjectName(String),
     /// There is some error with the database.
     #[error("database error: {0}")]
     DatabaseError(#[from] DatabaseError),
