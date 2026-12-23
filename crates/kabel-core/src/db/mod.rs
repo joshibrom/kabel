@@ -100,4 +100,30 @@ mod tests {
         assert!(db_path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn timestamps_default_to_utc_and_update_on_row_change() {
+        let conn = open_in_memory().expect("in-memory db should open");
+        conn.execute(
+            "INSERT INTO panels (code, name, bus_rating_amps, slot_count, updated_at)
+             VALUES ('MAIN', 'Main Panel', 200, 40, '2020-01-01T00:00:00Z')",
+            [],
+        )
+        .expect("insert should succeed");
+
+        conn.execute("UPDATE panels SET name = 'Shop Main' WHERE code = 'MAIN'", [])
+            .expect("update should succeed");
+
+        let (created_at, updated_at): (String, String) = conn
+            .query_row(
+                "SELECT created_at, updated_at FROM panels WHERE code = 'MAIN'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("select should succeed");
+
+        assert!(created_at.ends_with('Z'));
+        assert!(updated_at.ends_with('Z'));
+        assert_ne!(updated_at, "2020-01-01T00:00:00Z");
+    }
 }
