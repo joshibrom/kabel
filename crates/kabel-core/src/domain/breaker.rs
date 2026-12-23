@@ -152,6 +152,63 @@ pub enum BreakerValidationError {
     MissingAmps,
     #[error("pole count may either be 1 or 2 (got {0})")]
     InvalidPoleCount(u32),
+    #[error("slot {slot} exceeds panel capacity of {panel_slots} slots")]
+    SlotOutOfBounds { slot: u32, panel_slots: u32 },
+    #[error("slot {slot} ({sub_slot}) conflicts with an existing breaker")]
+    SlotOverlap { slot: u32, sub_slot: SubSlot },
+    #[error("panel does not support Plug-on Neutral (PoN) devices")]
+    PlugOnNeutralNotSupported,
+}
+
+/// Validates that a breaker fits within `panel_slots`, respects PoN support,
+/// and does not overlap any `existing` breakers on the same panel.
+pub fn validate_panel_placement<B>(
+    candidate: &B,
+    candidate_sub_slot: SubSlot,
+    candidate_pon: bool,
+    panel_slots: u32,
+    panel_pon: bool,
+    existing: &[Breaker],
+    ignore_breaker_id: Option<DbKey>,
+) -> Result<(), BreakerValidationError>
+where
+    B: ConsumesSlots,
+{
+    if candidate_pon && !panel_pon {
+        return Err(BreakerValidationError::PlugOnNeutralNotSupported);
+    }
+
+    let candidate_slots = candidate.occupied_slots();
+    for &slot in &candidate_slots {
+        if slot > panel_slots {
+            return Err(BreakerValidationError::SlotOutOfBounds { slot, panel_slots });
+        }
+    }
+
+    for other in existing {
+        if ignore_breaker_id == Some(other.id) {
+            continue;
+        }
+        let other_slots = other.occupied_slots();
+        for &slot in &candidate_slots {
+            if other_slots.contains(&slot) && sub_slots_conflict(candidate_sub_slot, other.sub_slot)
+            {
+                return Err(BreakerValidationError::SlotOverlap {
+                    slot,
+                    sub_slot: candidate_sub_slot,
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+const fn sub_slots_conflict(a: SubSlot, b: SubSlot) -> bool {
+    matches!(
+        (a, b),
+        (SubSlot::Full, _) | (_, SubSlot::Full) | (SubSlot::A, SubSlot::A) | (SubSlot::B, SubSlot::B)
+    )
 }
 
 fn validate_breaker_fields(
@@ -296,5 +353,120 @@ mod tests {
             BreakerType::SubpanelFeed
         );
         assert_eq!(BreakerType::Spd.to_string(), "spd");
+    }
+
+    #[test]
+    fn panel_placement_checks_bounds_pon_tandems_and_two_pole_overlaps() {
+        let existing_two_pole = Breaker {
+            id: 1,
+            panel_id: 1,
+            slot_start: 1,
+            sub_slot: SubSlot::Full,
+            pole_count: PoleCount::Two,
+            rating_amps: Some(100),
+            breaker_type: BreakerType::SubpanelFeed,
+            plug_on_neutral: false,
+            label_override: None,
+            box_label_override: None,
+            notes: None,
+            timestamps: Timestamps {
+                created_at: String::from("2026-01-01T00:00:00Z"),
+                updated_at: String::from("2026-01-01T00:00:00Z"),
+            },
+        };
+        let existing_tandem_a = Breaker {
+            id: 2,
+            panel_id: 1,
+            slot_start: 5,
+            sub_slot: SubSlot::A,
+            pole_count: PoleCount::One,
+            rating_amps: Some(20),
+            breaker_type: BreakerType::Standard,
+            plug_on_neutral: false,
+            label_override: None,
+            box_label_override: None,
+            notes: None,
+            timestamps: Timestamps {
+                created_at: String::from("2026-01-01T00:00:00Z"),
+                updated_at: String::from("2026-01-01T00:00:00Z"),
+            },
+        };
+        let existing = vec![existing_two_pole, existing_tandem_a];
+
+        // Slot 3 is occupied by the 2-pole breaker at slot 1 ([1, 3]).
+        let mut collides_two_pole = valid_standard_breaker();
+        collides_two_pole.slot_start = 3;
+        assert_eq!(
+            validate_panel_placement(
+                &collides_two_pole,
+                collides_two_pole.sub_slot,
+                collides_two_pole.plug_on_neutral,
+                20,
+                true,
+                &existing,
+                None,
+            ),
+            Err(BreakerValidationError::SlotOverlap {
+                slot: 3,
+                sub_slot: SubSlot::Full
+            })
+        );
+
+        // Tandem B at slot 5 pairs cleanly with existing Tandem A at slot 5.
+        let mut tandem_b = valid_standard_breaker();
+        tandem_b.slot_start = 5;
+        tandem_b.sub_slot = SubSlot::B;
+        assert_eq!(
+            validate_panel_placement(
+                &tandem_b,
+                tandem_b.sub_slot,
+                tandem_b.plug_on_neutral,
+                20,
+                true,
+                &existing,
+                None,
+            ),
+            Ok(())
+        );
+
+        // Full breaker at slot 5 collides with existing Tandem A.
+        let mut full_at_5 = valid_standard_breaker();
+        full_at_5.slot_start = 5;
+        assert_eq!(
+            validate_panel_placement(
+                &full_at_5,
+                full_at_5.sub_slot,
+                full_at_5.plug_on_neutral,
+                20,
+                true,
+                &existing,
+                None,
+            ),
+            Err(BreakerValidationError::SlotOverlap {
+                slot: 5,
+                sub_slot: SubSlot::Full
+            })
+        );
+
+        // 2-pole at slot 19 in a 20-slot panel would occupy [19, 21] -> out of bounds.
+        let mut oob = valid_standard_breaker();
+        oob.slot_start = 19;
+        oob.pole_count = PoleCount::Two;
+        assert_eq!(
+            validate_panel_placement(&oob, oob.sub_slot, oob.plug_on_neutral, 20, true, &existing, None),
+            Err(BreakerValidationError::SlotOutOfBounds {
+                slot: 21,
+                panel_slots: 20
+            })
+        );
+
+        // PoN breaker in a non-PoN panel is rejected.
+        let mut pon = valid_standard_breaker();
+        pon.slot_start = 2;
+        pon.plug_on_neutral = true;
+        assert_eq!(
+            validate_panel_placement(&pon, pon.sub_slot, pon.plug_on_neutral, 20, false, &existing, None),
+            Err(BreakerValidationError::PlugOnNeutralNotSupported)
+        );
     }
 }

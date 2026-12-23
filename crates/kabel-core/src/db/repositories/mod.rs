@@ -4,12 +4,12 @@ use rusqlite::Row;
 
 use crate::db::DatabaseError;
 
+pub mod breaker;
 pub mod panel;
 
 type ActionResult<T> = Result<T, DatabaseError>;
 
 /// Parses a required `TEXT` column at `idx` into `T` via [`FromStr`].
-#[allow(dead_code)] // Used by upcoming breaker and circuit repositories.
 pub(super) fn get_enum<T>(row: &Row<'_>, idx: usize) -> rusqlite::Result<T>
 where
     T: FromStr,
