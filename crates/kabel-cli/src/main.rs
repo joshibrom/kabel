@@ -25,12 +25,12 @@ fn main() {
 /// Returns an error if the executed command action fails.
 fn run(cli: Cli) -> ActionResult {
     match cli.command {
-        Commands::Init => actions::system::init(),
+        Commands::Init { name } => actions::system::init(name),
         cmd => {
             let conn = storage::open_database(cli.project.as_deref(), cli.db.as_deref())?;
             match cmd {
                 Commands::Panel(pc) => run_cmd_panel(&conn, pc),
-                Commands::Init => unreachable!(),
+                Commands::Init { .. } => unreachable!(),
             }
         }
     }

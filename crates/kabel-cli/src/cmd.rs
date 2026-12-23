@@ -31,7 +31,10 @@ pub struct Cli {
 #[derive(Subcommand, Debug)]
 pub enum Commands {
     #[command(about = "Initialize database and other required files")]
-    Init,
+    Init {
+        #[arg(help = "Optionally create this project under a custom name")]
+        name: Option<String>,
+    },
 
     #[command(subcommand, about = "Manage panels and panel information")]
     Panel(PanelCommand),
