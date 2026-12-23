@@ -9,7 +9,10 @@ pub use rusqlite::Connection;
 
 use crate::{
     db::migrations::MigrationError,
-    domain::{breaker::BreakerValidationError, panel::PanelValidationError},
+    domain::{
+        branch_circuit::CircuitValidationError, breaker::BreakerValidationError,
+        panel::PanelValidationError,
+    },
 };
 
 pub mod migrations;
@@ -30,6 +33,8 @@ pub enum DatabaseError {
     PanelValidation(#[from] PanelValidationError),
     #[error(transparent)]
     BreakerValidation(#[from] BreakerValidationError),
+    #[error(transparent)]
+    CircuitValidation(#[from] CircuitValidationError),
 }
 
 /// Opens a SQLite database at `path`, creating parent directories if needed,

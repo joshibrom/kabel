@@ -207,7 +207,10 @@ where
 const fn sub_slots_conflict(a: SubSlot, b: SubSlot) -> bool {
     matches!(
         (a, b),
-        (SubSlot::Full, _) | (_, SubSlot::Full) | (SubSlot::A, SubSlot::A) | (SubSlot::B, SubSlot::B)
+        (SubSlot::Full, _)
+            | (_, SubSlot::Full)
+            | (SubSlot::A, SubSlot::A)
+            | (SubSlot::B, SubSlot::B)
     )
 }
 
@@ -453,7 +456,15 @@ mod tests {
         oob.slot_start = 19;
         oob.pole_count = PoleCount::Two;
         assert_eq!(
-            validate_panel_placement(&oob, oob.sub_slot, oob.plug_on_neutral, 20, true, &existing, None),
+            validate_panel_placement(
+                &oob,
+                oob.sub_slot,
+                oob.plug_on_neutral,
+                20,
+                true,
+                &existing,
+                None
+            ),
             Err(BreakerValidationError::SlotOutOfBounds {
                 slot: 21,
                 panel_slots: 20
@@ -465,7 +476,15 @@ mod tests {
         pon.slot_start = 2;
         pon.plug_on_neutral = true;
         assert_eq!(
-            validate_panel_placement(&pon, pon.sub_slot, pon.plug_on_neutral, 20, false, &existing, None),
+            validate_panel_placement(
+                &pon,
+                pon.sub_slot,
+                pon.plug_on_neutral,
+                20,
+                false,
+                &existing,
+                None
+            ),
             Err(BreakerValidationError::PlugOnNeutralNotSupported)
         );
     }
