@@ -7,7 +7,7 @@ use std::path::Path;
 
 pub use rusqlite::Connection;
 
-use crate::db::migrations::MigrationError;
+use crate::{db::migrations::MigrationError, domain::panel::PanelValidationError};
 
 pub mod migrations;
 pub mod models;
@@ -21,6 +21,10 @@ pub enum DatabaseError {
     Db(#[from] rusqlite::Error),
     #[error("IOError: {0}")]
     Io(#[from] std::io::Error),
+    #[error("{entity} '{key}' was not found")]
+    NotFound { entity: &'static str, key: String },
+    #[error(transparent)]
+    PanelValidation(#[from] PanelValidationError),
 }
 
 /// Opens a SQLite database at `path`, creating parent directories if needed,

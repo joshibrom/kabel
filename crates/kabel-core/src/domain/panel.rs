@@ -55,6 +55,27 @@ pub enum PanelValidationError {
     FeederWithoutParent,
 }
 
+impl Panel {
+    /// Validates domain invariants before updating a panel in the database.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`PanelValidationError`] if required identifiers/ratings are
+    /// invalid or feeder metadata is provided on a top-level panel.
+    pub fn validate(&self) -> Result<(), PanelValidationError> {
+        validate_panel_fields(
+            &self.code,
+            &self.name,
+            self.bus_rating_amps,
+            self.main_breaker_amps,
+            self.slot_count,
+            self.parent_breaker_id,
+            &self.feeder_wiring,
+            self.feeder_status,
+        )
+    }
+}
+
 impl NewPanel {
     /// Validates domain invariants before inserting a panel into the database.
     ///
@@ -63,28 +84,50 @@ impl NewPanel {
     /// Returns a [`PanelValidationError`] if required identifiers/ratings are
     /// invalid or feeder metadata is provided on a top-level panel.
     pub fn validate(&self) -> Result<(), PanelValidationError> {
-        if self.code.trim().is_empty() {
-            return Err(PanelValidationError::EmptyCode);
-        }
-        if self.name.trim().is_empty() {
-            return Err(PanelValidationError::EmptyName);
-        }
-        if self.bus_rating_amps == 0 {
-            return Err(PanelValidationError::ZeroBusRating);
-        }
-        if matches!(self.main_breaker_amps, Some(0)) {
-            return Err(PanelValidationError::ZeroMainBreaker);
-        }
-        if self.slot_count == 0 {
-            return Err(PanelValidationError::ZeroSlots);
-        }
-        let has_feeder_data = self.feeder_wiring != WiringSpec::default()
-            || self.feeder_status.is_some();
-        if self.parent_breaker_id.is_none() && has_feeder_data {
-            return Err(PanelValidationError::FeederWithoutParent);
-        }
-        Ok(())
+        validate_panel_fields(
+            &self.code,
+            &self.name,
+            self.bus_rating_amps,
+            self.main_breaker_amps,
+            self.slot_count,
+            self.parent_breaker_id,
+            &self.feeder_wiring,
+            self.feeder_status,
+        )
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_panel_fields(
+    code: &str,
+    name: &str,
+    bus_rating_amps: u32,
+    main_breaker_amps: Option<u32>,
+    slot_count: u32,
+    parent_breaker_id: Option<DbKey>,
+    feeder_wiring: &WiringSpec,
+    feeder_status: Option<InstallStatus>,
+) -> Result<(), PanelValidationError> {
+    if code.trim().is_empty() {
+        return Err(PanelValidationError::EmptyCode);
+    }
+    if name.trim().is_empty() {
+        return Err(PanelValidationError::EmptyName);
+    }
+    if bus_rating_amps == 0 {
+        return Err(PanelValidationError::ZeroBusRating);
+    }
+    if matches!(main_breaker_amps, Some(0)) {
+        return Err(PanelValidationError::ZeroMainBreaker);
+    }
+    if slot_count == 0 {
+        return Err(PanelValidationError::ZeroSlots);
+    }
+    let has_feeder_data = *feeder_wiring != WiringSpec::default() || feeder_status.is_some();
+    if parent_breaker_id.is_none() && has_feeder_data {
+        return Err(PanelValidationError::FeederWithoutParent);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -135,9 +178,6 @@ mod tests {
 
         let mut panel = valid_top_level_panel();
         panel.main_breaker_amps = Some(0);
-        assert_eq!(
-            panel.validate(),
-            Err(PanelValidationError::ZeroMainBreaker)
-        );
+        assert_eq!(panel.validate(), Err(PanelValidationError::ZeroMainBreaker));
     }
 }

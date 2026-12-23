@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand, builder::TypedValueParser};
+use clap::{Parser, Subcommand};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -68,25 +68,33 @@ pub struct PanelAddCommandArgs {
     #[arg(
         short = 'p',
         long,
-        help = "Mark this panel as a subpanel with a given parent"
+        help = "Mark this panel as a subpanel fed by a parent breaker ID"
     )]
-    pub parent: Option<String>,
+    pub parent: Option<i64>,
     #[arg(
         short,
         long,
-        help = "Define the ID of this panel (ID will otherwise be auto-generated)"
+        help = "Short uppercase prefix for this panel (e.g. MAIN, SUB1)"
     )]
-    pub id: Option<String>,
+    pub code: String,
     #[arg(short, long, help = "Declare the name of this panel")]
     pub name: String,
-    #[arg(long = "amps", help = "Declare the name of this panel")]
+    #[arg(short, long, help = "Area/zone tag for generated labels (e.g. SHOP)")]
+    pub zone: Option<String>,
+    #[arg(long = "amps", help = "Bus rating in amps of this panel")]
     pub bus_amps: u32,
-    #[arg(long = "voltage", help = "Declare the voltage of this panel")]
-    pub voltage: String,
-    #[arg(long, help = "Declare the phases of this panel", value_parser = clap::builder::PossibleValuesParser::new(["1", "3"]).map(|s| s.parse::<u8>().unwrap()))]
-    pub phases: u8,
+    #[arg(
+        long = "main-amps",
+        help = "Main breaker rating in amps (omit for Main Lug Only)"
+    )]
+    pub main_amps: Option<u32>,
     #[arg(long, help = "Declare the number of slots in this panel")]
     pub slots: u32,
+    #[arg(
+        long = "pon",
+        help = "Mark panel as supporting Plug-on Neutral (PoN) devices"
+    )]
+    pub plug_on_neutral: bool,
     #[arg(short, long, help = "Declare the location of this panel")]
     pub location: Option<String>,
     #[arg(long, help = "Add comments/notes about this panel")]

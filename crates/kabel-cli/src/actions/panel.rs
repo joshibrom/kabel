@@ -1,19 +1,31 @@
-use kabel_core::db::{self, Connection, models::Panel};
+use kabel_core::{
+    db::{self, Connection},
+    domain::{panel::NewPanel, wiring::WiringSpec},
+};
 
 use crate::{actions::ActionResult, cmd::PanelAddCommandArgs};
 
 pub fn add(conn: &Connection, args: PanelAddCommandArgs) -> ActionResult {
-    let panel = Panel::new(args.id, args.name)
-        .with_location(args.location)
-        .with_bus_rating_amps(args.bus_amps)
-        .with_voltage(args.voltage)
-        .with_phases(args.phases)
-        .with_slot_count(args.slots)
-        .with_parent_breaker(args.parent)
-        .with_notes(args.notes);
-    db::repositories::panel::add_panel(conn, &panel)?;
+    let new_panel = NewPanel {
+        code: args.code,
+        name: args.name,
+        zone: args.zone,
+        location: args.location,
+        bus_rating_amps: args.bus_amps,
+        main_breaker_amps: args.main_amps,
+        slot_count: args.slots,
+        plug_on_neutral: args.plug_on_neutral,
+        parent_breaker_id: args.parent,
+        feeder_wiring: WiringSpec::default(),
+        feeder_status: None,
+        notes: args.notes,
+    };
+    let panel = db::repositories::panel::add_panel(conn, &new_panel)?;
 
-    println!("Created panel '{}' (id '{}')", panel.name, panel.id);
+    println!(
+        "Created panel '{}' [{}] (id {})",
+        panel.name, panel.code, panel.id
+    );
     Ok(())
 }
 
@@ -28,23 +40,26 @@ mod tests {
         let conn = db::open_in_memory().expect("in-memory db should open");
         let args = PanelAddCommandArgs {
             parent: None,
-            id: Some(String::from("main")),
+            code: String::from("MAIN"),
             name: String::from("Main Panel"),
+            zone: Some(String::from("SHOP")),
             bus_amps: 200,
-            voltage: String::from("120/240V"),
-            phases: 1,
+            main_amps: Some(200),
             slots: 40,
-            location: Some(String::from("Shop")),
+            plug_on_neutral: true,
+            location: Some(String::from("North Wall")),
             notes: None,
         };
 
         add(&conn, args).expect("panel add should succeed");
 
-        let stored = get_panel(&conn, String::from("main"))
+        let stored = get_panel(&conn, "MAIN")
             .expect("query should succeed")
             .expect("panel should exist");
         assert_eq!(stored.name, "Main Panel");
         assert_eq!(stored.bus_rating_amps, 200);
+        assert_eq!(stored.main_breaker_amps, Some(200));
         assert_eq!(stored.slot_count, 40);
+        assert!(stored.plug_on_neutral);
     }
 }
