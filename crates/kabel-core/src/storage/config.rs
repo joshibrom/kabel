@@ -3,7 +3,7 @@ use std::{collections::HashMap, path::PathBuf};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::db::{self, DatabaseError};
+use crate::{db::DatabaseError, storage::project::Project};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
@@ -12,15 +12,25 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn open_database(&self, project_id: Option<&str>) -> Result<Connection, ConfigError> {
+    /// Looks up a configured project by ID, falling back to `default_project`.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::ProjectDNE`] if the target project is not configured.
+    pub fn project(&self, project_id: Option<&str>) -> Result<&Project, ConfigError> {
         let id = project_id.unwrap_or(&self.default_project);
-        let project = self
-            .projects
+        self.projects
             .get(id)
-            .ok_or_else(|| ConfigError::ProjectDNE(id.to_owned()))?;
+            .ok_or_else(|| ConfigError::ProjectDNE(id.to_owned()))
+    }
 
-        let path = super::project_db_path(&project.database_name)?;
-        Ok(db::open_path(&path)?)
+    /// Opens (and initializes/migrates if new) the database for `project_id` or `default_project`.
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`ConfigError`] if the project does not exist or opening its database fails.
+    pub fn open_database(&self, project_id: Option<&str>) -> Result<Connection, ConfigError> {
+        self.project(project_id)?.open_database()
     }
 
     /// Returns the standard filename for the file (ex. "config.toml")
@@ -147,10 +157,4 @@ pub enum ConfigError {
     /// TOML deserialization failed.
     #[error("failed to parse config: {0}")]
     DeserializationError(#[from] toml::de::Error),
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct Project {
-    pub title: String,
-    pub database_name: String,
 }

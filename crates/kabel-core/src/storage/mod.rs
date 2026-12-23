@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub mod config;
+pub mod project;
 
 pub fn get_project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("dev", "joshibrom", "kabel")
@@ -21,7 +22,7 @@ pub fn get_project_dirs() -> Option<ProjectDirs> {
 ///
 /// Returns [`ConfigError::ProjectDirsNotFound`] if the user data directory
 /// cannot be determined.
-pub fn project_db_path(database_name: &str) -> Result<PathBuf, ConfigError> {
+fn project_db_path(database_name: &str) -> Result<PathBuf, ConfigError> {
     let base = get_project_dirs()
         .ok_or(ConfigError::ProjectDirsNotFound)?
         .data_dir()
