@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+pub mod breaker;
 pub mod panel;
 pub mod wiring;
 
