@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod branch_circuit;
 pub mod breaker;
+pub mod circuit_load;
 pub mod panel;
 pub mod wiring;
 

@@ -11,12 +11,11 @@ use crate::{
     db::migrations::MigrationError,
     domain::{
         branch_circuit::CircuitValidationError, breaker::BreakerValidationError,
-        panel::PanelValidationError,
+        circuit_load::LoadValidationError, panel::PanelValidationError,
     },
 };
 
 pub mod migrations;
-pub mod models;
 pub mod repositories;
 
 #[derive(thiserror::Error, Debug)]
@@ -35,6 +34,8 @@ pub enum DatabaseError {
     BreakerValidation(#[from] BreakerValidationError),
     #[error(transparent)]
     CircuitValidation(#[from] CircuitValidationError),
+    #[error(transparent)]
+    LoadValidation(#[from] LoadValidationError),
 }
 
 /// Opens a SQLite database at `path`, creating parent directories if needed,

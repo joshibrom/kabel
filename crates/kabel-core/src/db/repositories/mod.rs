@@ -6,6 +6,7 @@ use crate::db::DatabaseError;
 
 pub mod breaker;
 pub mod circuit;
+pub mod load;
 pub mod panel;
 
 type ActionResult<T> = Result<T, DatabaseError>;
