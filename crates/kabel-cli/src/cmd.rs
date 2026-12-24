@@ -36,6 +36,9 @@ pub enum Commands {
         name: Option<String>,
     },
 
+    #[command(subcommand, about = "Manage projects")]
+    Project(ProjectCommand),
+
     #[command(subcommand, about = "Manage panels and panel information")]
     Panel(PanelCommand),
 }

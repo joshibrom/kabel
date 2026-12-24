@@ -3,7 +3,7 @@ use kabel_core::{db::Connection, storage};
 
 use crate::{
     actions::ActionResult,
-    cmd::{Cli, Commands, PanelCommand},
+    cmd::{Cli, Commands, PanelCommand, ProjectCommand},
 };
 
 pub mod actions;
@@ -26,13 +26,23 @@ fn main() {
 fn run(cli: Cli) -> ActionResult {
     match cli.command {
         Commands::Init { name } => actions::project::init(name),
+        Commands::Project(pc) => run_cmd_project(pc),
         cmd => {
             let conn = storage::open_database(cli.project.as_deref(), cli.db.as_deref())?;
             match cmd {
                 Commands::Panel(pc) => run_cmd_panel(&conn, pc),
-                Commands::Init { .. } => unreachable!(),
+                Commands::Init { .. } | Commands::Project(..) => unreachable!(),
             }
         }
+    }
+}
+
+fn run_cmd_project(pc: ProjectCommand) -> ActionResult {
+    match pc {
+        ProjectCommand::List => actions::project::list(),
+        ProjectCommand::Create { name } => actions::project::create(name),
+        ProjectCommand::Use { name } => actions::project::set_default(name),
+        ProjectCommand::Delete { name } => actions::project::delete(name),
     }
 }
 
