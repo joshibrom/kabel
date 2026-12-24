@@ -116,7 +116,7 @@ CREATE INDEX idx_circuit_loads_circuit ON circuit_loads (circuit_id);
 ### 1. Project & Config Resolution
 - Store `config.toml` in `ProjectDirs::config_dir()` containing `default_project = "shop"` (created automatically on first `kabel init`).
 - Store SQLite databases in `ProjectDirs::data_dir()/projects/<project>.db`.
-- Resolve the target DB in precedence order: `--db <path>` > `--project <name>` > `KABEL_PROJECT` > `config.toml`'s `default_project`.
+- Resolve the target DB in precedence order: `--project <name>` > `KABEL_PROJECT` > `config.toml`'s `default_project` (direct `--db` path overrides are intentionally not supported; all databases are project-managed).
 
 ### 2. Split-Phase Slot Math & Validation
 In standard US split-phase panels:
@@ -168,7 +168,7 @@ Derive labels from structured fields unless `label_override` / `box_label_overri
   - Add `toml` to workspace/core dependencies; implement `Config` read/write in `storage/mod.rs` and project DB path resolution.
   - Replace [0001_initial_schema.sql](../crates/kabel-core/src/db/migrations/0001_initial_schema.sql) with the schema above.
   - Define strongly-typed domain enums (`Voltage`, `WireGauge`, `CableType`, `CircuitStatus`, `BreakerType` + `Spd`, `SubSlot`, `Leg`) with consistent `serde` + `strum` `snake_case` serialization, and separate validated input/patch structs from DB row models.
-  - Implement global `--project` / `--db` flags, `kabel init [name]`, and `kabel project list|create|use|delete`.
+  - Implement the global `--project` flag, `kabel init [name]`, and `kabel project list|create|use|delete`.
 - **Tests**: Unit tests for config resolution, migrations on an in-memory SQLite DB, and enum/validation constraints.
 
 ### Milestone 2: Panel CRUD, Addressing & Base Door Schedule
