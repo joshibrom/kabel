@@ -1,4 +1,5 @@
 use clap::Parser;
+use kabel_core::{db::Connection, storage};
 
 use crate::{
     actions::ActionResult,
@@ -24,15 +25,21 @@ fn main() {
 /// Returns an error if the executed command action fails.
 fn run(cli: Cli) -> ActionResult {
     match cli.command {
-        Commands::Init => actions::system::init(),
-        Commands::Panel(pc) => run_cmd_panel(pc),
+        Commands::Init { name } => actions::system::init(name),
+        cmd => {
+            let conn = storage::open_database(cli.project.as_deref(), cli.db.as_deref())?;
+            match cmd {
+                Commands::Panel(pc) => run_cmd_panel(&conn, pc),
+                Commands::Init { .. } => unreachable!(),
+            }
+        }
     }
 }
 
 #[inline]
-fn run_cmd_panel(pc: PanelCommand) -> ActionResult {
+fn run_cmd_panel(conn: &Connection, pc: PanelCommand) -> ActionResult {
     match pc {
-        PanelCommand::Add(args) => actions::panel::add(*args),
+        PanelCommand::Add(args) => actions::panel::add(conn, *args),
         PanelCommand::List { panel_id } => todo!(),
         PanelCommand::Show { panel_id } => todo!(),
         PanelCommand::Update { panel_id } => todo!(),

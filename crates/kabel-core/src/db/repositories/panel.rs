@@ -1,71 +1,313 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::db::{
-    models::Panel,
-    repositories::{ActionResult, collect_rows},
+use crate::{
+    db::{
+        DatabaseError,
+        repositories::{ActionResult, get_opt_enum},
+    },
+    domain::{
+        DbKey, Timestamps,
+        panel::{NewPanel, Panel},
+        wiring::WiringSpec,
+    },
 };
 
-pub fn get_panels(conn: &Connection) -> ActionResult<Vec<Panel>> {
-    let mut stmt = conn.prepare("SELECT * FROM panels")?;
-    collect_rows(stmt.query([])?)
+const PANEL_COLUMNS: &str = "id, code, name, zone, location, bus_rating_amps, \
+    main_breaker_amps, slot_count, plug_on_neutral, parent_breaker_id, \
+    feeder_wire_gauge, feeder_conductor_material, feeder_cable_type, \
+    feeder_conductor_count, feeder_raceway, feeder_status, notes, \
+    created_at, updated_at";
+
+fn row_to_panel(row: &Row<'_>) -> rusqlite::Result<Panel> {
+    Ok(Panel {
+        id: row.get(0)?,
+        code: row.get(1)?,
+        name: row.get(2)?,
+        zone: row.get(3)?,
+        location: row.get(4)?,
+        bus_rating_amps: row.get(5)?,
+        main_breaker_amps: row.get(6)?,
+        slot_count: row.get(7)?,
+        plug_on_neutral: row.get(8)?,
+        parent_breaker_id: row.get(9)?,
+        feeder_wiring: WiringSpec {
+            wire_gauge: get_opt_enum(row, 10)?,
+            conductor_material: get_opt_enum(row, 11)?,
+            cable_type: get_opt_enum(row, 12)?,
+            conductor_count: row.get(13)?,
+            raceway: row.get(14)?,
+        },
+        feeder_status: get_opt_enum(row, 15)?,
+        notes: row.get(16)?,
+        timestamps: Timestamps {
+            created_at: row.get(17)?,
+            updated_at: row.get(18)?,
+        },
+    })
 }
 
-pub fn get_panel(conn: &Connection, id: String) -> ActionResult<Option<Panel>> {
+pub fn get_panels(conn: &Connection) -> ActionResult<Vec<Panel>> {
+    let sql = format!("SELECT {PANEL_COLUMNS} FROM panels ORDER BY id");
+    let mut stmt = conn.prepare(&sql)?;
+    let panels = stmt
+        .query_map([], row_to_panel)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(panels)
+}
+
+pub fn get_panel_by_id(conn: &Connection, id: DbKey) -> ActionResult<Option<Panel>> {
+    let sql = format!("SELECT {PANEL_COLUMNS} FROM panels WHERE id = ?1");
     Ok(conn
-        .query_one("SELECT * FROM panels WHERE id = ?1", params![id], |row| {
-            row.try_into()
-        })
+        .query_row(&sql, params![id], row_to_panel)
         .optional()?)
 }
 
-pub fn add_panel(conn: &Connection, panel: &Panel) -> ActionResult<()> {
-    conn.execute(
-        "INSERT INTO panels
-        (id, name, location, bus_rating_amps, voltage, phases, slot_count, parent_breaker_id, notes)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![
-            panel.id,
-            panel.name,
-            panel.location,
-            panel.bus_rating_amps,
-            panel.voltage,
-            panel.phases,
-            panel.slot_count,
-            panel.parent_breaker_id,
-            panel.notes
-        ],
-    )?;
-    Ok(())
+/// Looks up a panel by numeric ID, short `code`, or full `name`.
+pub fn get_panel(conn: &Connection, identifier: &str) -> ActionResult<Option<Panel>> {
+    if let Ok(id) = identifier.parse::<DbKey>()
+        && let Some(panel) = get_panel_by_id(conn, id)?
+    {
+        return Ok(Some(panel));
+    }
+
+    let sql = format!("SELECT {PANEL_COLUMNS} FROM panels WHERE code = ?1 OR name = ?1");
+    Ok(conn
+        .query_row(&sql, params![identifier], row_to_panel)
+        .optional()?)
 }
 
-pub fn update_panel(conn: &Connection, panel: &Panel) -> ActionResult<()> {
+pub fn add_panel(conn: &Connection, panel: &NewPanel) -> ActionResult<Panel> {
+    panel.validate()?;
+
+    let wire_gauge = panel.feeder_wiring.wire_gauge.map(|g| g.to_string());
+    let conductor_material = panel
+        .feeder_wiring
+        .conductor_material
+        .map(|m| m.to_string());
+    let cable_type = panel.feeder_wiring.cable_type.map(|c| c.to_string());
+    let feeder_status = panel.feeder_status.map(|s| s.to_string());
+
     conn.execute(
-        "UPDATE panels
-        SET name = ?1,
-            location = ?2,
-            bus_rating_amps = ?3,
-            voltage = ?4,
-            phases = ?5,
-            slot_count = ?6,
-            parent_breaker_id = ?7,
-            notes = ?8
-        WHERE id = ?9",
+        "INSERT INTO panels (
+            code, name, zone, location, bus_rating_amps, main_breaker_amps,
+            slot_count, plug_on_neutral, parent_breaker_id,
+            feeder_wire_gauge, feeder_conductor_material, feeder_cable_type,
+            feeder_conductor_count, feeder_raceway, feeder_status, notes
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
+            panel.code,
             panel.name,
+            panel.zone,
             panel.location,
             panel.bus_rating_amps,
-            panel.voltage,
-            panel.phases,
+            panel.main_breaker_amps,
             panel.slot_count,
+            panel.plug_on_neutral,
             panel.parent_breaker_id,
+            wire_gauge,
+            conductor_material,
+            cable_type,
+            panel.feeder_wiring.conductor_count,
+            panel.feeder_wiring.raceway,
+            feeder_status,
+            panel.notes,
+        ],
+    )?;
+
+    let id = conn.last_insert_rowid();
+    get_panel_by_id(conn, id)?.ok_or_else(|| DatabaseError::NotFound {
+        entity: "panel",
+        key: id.to_string(),
+    })
+}
+
+pub fn update_panel(conn: &Connection, panel: &Panel) -> ActionResult<Panel> {
+    panel.validate()?;
+
+    let wire_gauge = panel.feeder_wiring.wire_gauge.map(|g| g.to_string());
+    let conductor_material = panel
+        .feeder_wiring
+        .conductor_material
+        .map(|m| m.to_string());
+    let cable_type = panel.feeder_wiring.cable_type.map(|c| c.to_string());
+    let feeder_status = panel.feeder_status.map(|s| s.to_string());
+
+    let updated = conn.execute(
+        "UPDATE panels
+        SET code = ?1,
+            name = ?2,
+            zone = ?3,
+            location = ?4,
+            bus_rating_amps = ?5,
+            main_breaker_amps = ?6,
+            slot_count = ?7,
+            plug_on_neutral = ?8,
+            parent_breaker_id = ?9,
+            feeder_wire_gauge = ?10,
+            feeder_conductor_material = ?11,
+            feeder_cable_type = ?12,
+            feeder_conductor_count = ?13,
+            feeder_raceway = ?14,
+            feeder_status = ?15,
+            notes = ?16
+        WHERE id = ?17",
+        params![
+            panel.code,
+            panel.name,
+            panel.zone,
+            panel.location,
+            panel.bus_rating_amps,
+            panel.main_breaker_amps,
+            panel.slot_count,
+            panel.plug_on_neutral,
+            panel.parent_breaker_id,
+            wire_gauge,
+            conductor_material,
+            cable_type,
+            panel.feeder_wiring.conductor_count,
+            panel.feeder_wiring.raceway,
+            feeder_status,
             panel.notes,
             panel.id,
         ],
     )?;
+
+    if updated == 0 {
+        return Err(DatabaseError::NotFound {
+            entity: "panel",
+            key: panel.id.to_string(),
+        });
+    }
+
+    get_panel_by_id(conn, panel.id)?.ok_or_else(|| DatabaseError::NotFound {
+        entity: "panel",
+        key: panel.id.to_string(),
+    })
+}
+
+pub fn delete_panel(conn: &Connection, id: DbKey) -> ActionResult<()> {
+    let deleted = conn.execute("DELETE FROM panels WHERE id = ?1", params![id])?;
+    if deleted == 0 {
+        return Err(DatabaseError::NotFound {
+            entity: "panel",
+            key: id.to_string(),
+        });
+    }
     Ok(())
 }
 
-pub fn delete_panel(conn: &Connection, panel: &Panel) -> ActionResult<()> {
-    conn.execute("DELETE FROM panels WHERE id = ?1", params![panel.id])?;
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use crate::{
+        db,
+        domain::wiring::{CableType, ConductorMaterial, InstallStatus, WireGauge},
+    };
+
+    use super::*;
+
+    fn sample_main_panel() -> NewPanel {
+        NewPanel {
+            code: String::from("MAIN"),
+            name: String::from("Main Service"),
+            zone: Some(String::from("SHOP")),
+            location: Some(String::from("North Wall")),
+            bus_rating_amps: 200,
+            main_breaker_amps: Some(200),
+            slot_count: 40,
+            plug_on_neutral: true,
+            parent_breaker_id: None,
+            feeder_wiring: WiringSpec::default(),
+            feeder_status: None,
+            notes: Some(String::from("Service entrance")),
+        }
+    }
+
+    #[test]
+    fn add_get_update_and_delete_panel_round_trip() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        let created = add_panel(&conn, &sample_main_panel()).expect("insert should succeed");
+        assert_eq!(created.code, "MAIN");
+        assert_eq!(created.bus_rating_amps, 200);
+        assert!(created.plug_on_neutral);
+        assert!(created.timestamps.created_at.ends_with('Z'));
+
+        assert_eq!(
+            get_panel(&conn, &created.id.to_string()).unwrap(),
+            Some(created.clone())
+        );
+        assert_eq!(get_panel(&conn, "MAIN").unwrap(), Some(created.clone()));
+        assert_eq!(
+            get_panel(&conn, "Main Service").unwrap(),
+            Some(created.clone())
+        );
+        assert_eq!(get_panels(&conn).unwrap(), vec![created.clone()]);
+
+        let mut modified = created.clone();
+        modified.name = String::from("Shop Main Service");
+        modified.main_breaker_amps = None;
+        let updated = update_panel(&conn, &modified).expect("update should succeed");
+        assert_eq!(updated.name, "Shop Main Service");
+        assert_eq!(updated.main_breaker_amps, None);
+
+        delete_panel(&conn, created.id).expect("delete should succeed");
+        assert!(get_panels(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn subpanel_feeder_wiring_and_status_round_trip_through_row_mapper() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        let main = add_panel(&conn, &sample_main_panel()).expect("main panel should insert");
+
+        conn.execute(
+            "INSERT INTO breakers (panel_id, slot_start, pole_count, rating_amps, breaker_type)
+             VALUES (?1, 1, 2, 100, 'subpanel_feed')",
+            params![main.id],
+        )
+        .expect("feeder breaker should insert");
+        let breaker_id = conn.last_insert_rowid();
+
+        let subpanel = NewPanel {
+            code: String::from("SUB1"),
+            name: String::from("Shop Subpanel"),
+            zone: Some(String::from("SHOP")),
+            location: Some(String::from("West Wall")),
+            bus_rating_amps: 125,
+            main_breaker_amps: None,
+            slot_count: 24,
+            plug_on_neutral: true,
+            parent_breaker_id: Some(breaker_id),
+            feeder_wiring: WiringSpec {
+                wire_gauge: Some(WireGauge::Awg2),
+                conductor_material: Some(ConductorMaterial::Aluminum),
+                cable_type: Some(CableType::Se),
+                conductor_count: Some(4),
+                raceway: Some(String::from("1-1/4\" EMT")),
+            },
+            feeder_status: Some(InstallStatus::RoughedIn),
+            notes: None,
+        };
+
+        let created = add_panel(&conn, &subpanel).expect("subpanel should insert");
+        assert_eq!(created.parent_breaker_id, Some(breaker_id));
+        assert_eq!(created.feeder_wiring, subpanel.feeder_wiring);
+        assert_eq!(created.feeder_status, Some(InstallStatus::RoughedIn));
+    }
+
+    #[test]
+    fn update_and_delete_missing_panel_return_not_found() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        let mut missing = add_panel(&conn, &sample_main_panel()).unwrap();
+        delete_panel(&conn, missing.id).unwrap();
+
+        missing.id = 9999;
+        assert!(matches!(
+            update_panel(&conn, &missing),
+            Err(DatabaseError::NotFound { entity: "panel", .. })
+        ));
+        assert!(matches!(
+            delete_panel(&conn, 9999),
+            Err(DatabaseError::NotFound { entity: "panel", .. })
+        ));
+    }
 }
