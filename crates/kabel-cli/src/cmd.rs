@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use clap::{Parser, Subcommand};
 
 #[derive(Parser, Debug)]
@@ -12,17 +10,9 @@ pub struct Cli {
     #[arg(
         long,
         global = true,
-        conflicts_with = "db",
         help = "Project name from config to target"
     )]
     pub project: Option<String>,
-
-    #[arg(
-        long,
-        global = true,
-        help = "Path to a SQLite database file (bypasses project config)"
-    )]
-    pub db: Option<PathBuf>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -126,4 +116,16 @@ pub struct PanelAddCommandArgs {
     pub location: Option<String>,
     #[arg(long, help = "Add comments/notes about this panel")]
     pub notes: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    #[test]
+    fn verify_cli_configuration() {
+        Cli::command().debug_assert();
+    }
 }

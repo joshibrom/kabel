@@ -28,7 +28,7 @@ fn run(cli: Cli) -> ActionResult {
         Commands::Init { name } => actions::project::init(name),
         Commands::Project(pc) => run_cmd_project(pc),
         cmd => {
-            let conn = storage::open_database(cli.project.as_deref(), cli.db.as_deref())?;
+            let conn = storage::open_database(cli.project.as_deref())?;
             match cmd {
                 Commands::Panel(pc) => run_cmd_panel(&conn, pc),
                 Commands::Init { .. } | Commands::Project(..) => unreachable!(),
