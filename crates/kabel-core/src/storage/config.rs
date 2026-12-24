@@ -161,6 +161,34 @@ impl Config {
             }
         }
     }
+
+    /// Creates a new project, initializes its database, and persists the updated config.
+    ///
+    /// If saving `config.toml` fails after insertion, the new project entry is
+    /// removed from `self.projects` before returning the error.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::ProjectAlreadyExists`] if a project with the normalized ID
+    /// already exists, or a [`ConfigError`] if database initialization or saving fails.
+    pub fn create_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let (id, project) = Project::create(project_name)?;
+
+        if let Some(project) = self.projects.get(&id) {
+            return Err(ConfigError::ProjectAlreadyExists(project.title.clone()));
+        }
+
+        project.open_database()?;
+        self.projects.insert(id.clone(), project.clone());
+        match self.save() {
+            Ok(_) => Ok(project),
+            Err(err) => {
+                self.projects.remove(&id);
+                Err(err)
+            }
+        }
+    }
 }
 
 impl Default for Config {
@@ -194,6 +222,9 @@ pub enum ConfigError {
     /// A project is referenced that does not exist.
     #[error("project '{0}' does not exist")]
     ProjectDNE(String),
+    /// A project being created already exists
+    #[error("project '{0}' already exists in project list")]
+    ProjectAlreadyExists(String),
     /// A supplied project name cannot be used as a valid project ID/filename.
     #[error("invalid project name '{0}'")]
     InvalidProjectName(String),
