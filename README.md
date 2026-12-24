@@ -6,6 +6,9 @@ Tracking system for electrical wiring.
 
 ### CLI Commands
 
+_Please note that the commands listed below are only a guiding reference for
+development and may not reflect the final command hierarchy._
+
 - [ ] `kabel init`: Initialize database and other required files
 - [ ] `kabel panel`
   - [ ] `add`: Add a top-level panel
