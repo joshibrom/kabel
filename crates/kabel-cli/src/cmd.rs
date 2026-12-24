@@ -41,6 +41,27 @@ pub enum Commands {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum ProjectCommand {
+    #[command(about = "List available projects")]
+    List,
+    #[command(about = "Create a new project")]
+    Create {
+        #[arg(help = "Name of the project to create")]
+        name: String,
+    },
+    #[command(about = "Set a project as the default project")]
+    Use {
+        #[arg(help = "Name of the project to use as default")]
+        name: String,
+    },
+    #[command(about = "Delete a project and its files")]
+    Delete {
+        #[arg(help = "Name of the project to delete")]
+        name: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum PanelCommand {
     #[command(about = "Create a new panel")]
     Add(Box<PanelAddCommandArgs>),

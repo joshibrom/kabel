@@ -149,6 +149,9 @@ pub enum ConfigError {
     /// No config file exists yet.
     #[error("configuration not initialized; run `kabel init` first")]
     NotInitialized,
+    /// The config file already exists.
+    #[error("configuration already initialized")]
+    AlreadyInitialized,
     /// The given default project does not exist in the map of projects.
     #[error("default project '{0}' is not defined in configured projects")]
     DefaultProjectNotDefined(String),

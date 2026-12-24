@@ -1,4 +1,7 @@
-use kabel_core::storage::{config::Config, project::Project};
+use kabel_core::storage::{
+    config::{Config, ConfigError},
+    project::Project,
+};
 
 use super::ActionResult;
 
@@ -17,22 +20,26 @@ pub fn init(project_name: Option<String>) -> ActionResult {
         return Ok(());
     }
 
+    match project_name {
+        Some(_) => Err(ConfigError::AlreadyInitialized.into()),
+        None => Ok(()),
+    }
+}
+
+pub fn create(project_name: String) -> ActionResult {
     let mut config = Config::load()?;
-    let id = match project_name.as_deref() {
-        Some(name) => Project::normalize_id(name)?,
-        None => config.default_project.clone(),
-    };
+    let id = Project::normalize_id(&project_name)?;
 
     if let Some(project) = config.projects.get(&id) {
         project.open_database()?;
+        println!("Ensured project '{id}' exists");
     } else {
-        let raw_name = project_name.as_deref().unwrap_or(&id);
-        let (normalized_id, project) = Project::create(raw_name)?;
+        let (normalized_id, project) = Project::create(&project_name)?;
         project.open_database()?;
         config.projects.insert(normalized_id, project);
         config.save()?;
+        println!("Created project '{id}'");
     }
 
-    println!("Ensured project '{id}' exists.");
     Ok(())
 }

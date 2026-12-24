@@ -218,6 +218,7 @@ dependencies = [
  "anyhow",
  "clap",
  "kabel-core",
+ "thiserror",
 ]
 
 [[package]]

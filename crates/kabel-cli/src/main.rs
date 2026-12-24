@@ -25,7 +25,7 @@ fn main() {
 /// Returns an error if the executed command action fails.
 fn run(cli: Cli) -> ActionResult {
     match cli.command {
-        Commands::Init { name } => actions::system::init(name),
+        Commands::Init { name } => actions::project::init(name),
         cmd => {
             let conn = storage::open_database(cli.project.as_deref(), cli.db.as_deref())?;
             match cmd {
