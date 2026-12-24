@@ -3,7 +3,10 @@ use std::{collections::HashMap, path::PathBuf};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::{db::DatabaseError, storage::project::Project};
+use crate::{
+    db::DatabaseError,
+    storage::project::{Project, ProjectMetadata},
+};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
@@ -33,7 +36,7 @@ impl Config {
     pub fn project(&self, project_id: Option<&str>) -> Result<&Project, ConfigError> {
         let id = project_id.unwrap_or(&self.default_project);
         self.projects
-            .get(id)
+            .get(Project::normalize_id(id)?.as_str())
             .ok_or_else(|| ConfigError::ProjectDNE(id.to_owned()))
     }
 
@@ -189,6 +192,57 @@ impl Config {
             }
         }
     }
+
+    pub fn use_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let id = Project::normalize_id(project_name)?;
+        let project = self.project(Some(&id))?.to_owned();
+
+        let current_default = self.default_project.clone();
+        self.default_project = id;
+        match self.save() {
+            Ok(_) => Ok(project),
+            Err(err) => {
+                self.default_project = current_default;
+                Err(err)
+            }
+        }
+    }
+
+    pub fn delete_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let id = Project::normalize_id(project_name)?;
+        // Ensure that the user cannot delete the default project and leave a dangling reference
+        if id == self.default_project {
+            return Err(ConfigError::CannotDeleteDefaultProject(id));
+        }
+
+        match self.projects.remove(&id) {
+            Some(project) => match self.save() {
+                Ok(_) => {
+                    project.delete_database_if_exists()?;
+                    Ok(project)
+                }
+                Err(err) => {
+                    self.projects.insert(id.clone(), project.clone());
+                    Err(err)
+                }
+            },
+            None => Err(ConfigError::ProjectDNE(id)),
+        }
+    }
+
+    pub fn list_projects(&self) -> Vec<ProjectMetadata> {
+        let mut projects: Vec<_> = self
+            .projects
+            .iter()
+            .map(|(k, v)| ProjectMetadata {
+                key: k.to_owned(),
+                is_default: k.eq(&self.default_project),
+                project: v.to_owned(),
+            })
+            .collect();
+        projects.sort_by(|a, b| a.key.cmp(&b.key));
+        projects
+    }
 }
 
 impl Default for Config {
@@ -219,6 +273,8 @@ pub enum ConfigError {
     /// The given default project does not exist in the map of projects.
     #[error("default project '{0}' is not defined in configured projects")]
     DefaultProjectNotDefined(String),
+    #[error("cannot delete default project '{0}'")]
+    CannotDeleteDefaultProject(String),
     /// A project is referenced that does not exist.
     #[error("project '{0}' does not exist")]
     ProjectDNE(String),

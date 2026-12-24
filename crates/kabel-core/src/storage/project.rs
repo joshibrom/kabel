@@ -87,6 +87,25 @@ impl Project {
     pub fn open_database(&self) -> Result<Connection, ConfigError> {
         Ok(db::open_path(&self.db_path()?)?)
     }
+
+    pub fn delete_database(&self) -> Result<(), ConfigError> {
+        Ok(std::fs::remove_file(self.db_path()?)?)
+    }
+
+    pub fn delete_database_if_exists(&self) -> Result<(), ConfigError> {
+        match self.delete_database() {
+            Ok(()) => Ok(()),
+            Err(ConfigError::IOError(err)) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectMetadata {
+    pub key: String,
+    pub is_default: bool,
+    pub project: Project,
 }
 
 #[cfg(test)]
