@@ -1,10 +1,16 @@
+//! User configuration persistence and project registry management.
+
 use std::{collections::HashMap, path::PathBuf};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::{db::DatabaseError, storage::project::Project};
+use crate::{
+    db::DatabaseError,
+    storage::project::{Project, ProjectMetadata},
+};
 
+/// Application-wide configuration stored in `config.toml`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
     pub default_project: String,
@@ -25,15 +31,16 @@ impl Config {
         })
     }
 
-    /// Looks up a configured project by ID, falling back to `default_project`.
+    /// Looks up a configured project by ID or name, falling back to `default_project`.
     ///
     /// ## Errors
     ///
-    /// Returns [`ConfigError::ProjectDNE`] if the target project is not configured.
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_id` is invalid, or
+    /// [`ConfigError::ProjectDNE`] if the target project is not configured.
     pub fn project(&self, project_id: Option<&str>) -> Result<&Project, ConfigError> {
         let id = project_id.unwrap_or(&self.default_project);
         self.projects
-            .get(id)
+            .get(Project::normalize_id(id)?.as_str())
             .ok_or_else(|| ConfigError::ProjectDNE(id.to_owned()))
     }
 
@@ -125,6 +132,143 @@ impl Config {
 
         Ok(())
     }
+
+    /// Initializes configuration and the default project database.
+    ///
+    /// If no configuration exists yet, creates one using `project_name` (or the
+    /// built-in default `"shop"`) as the default project, initializes its
+    /// database, and writes `config.toml`.
+    ///
+    /// If configuration already exists and `project_name` is `None`, loads the
+    /// existing configuration and ensures the default project's database is
+    /// initialized and up to date.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::AlreadyInitialized`] if configuration already
+    /// exists and a `project_name` was provided, or a [`ConfigError`] if
+    /// validation, database initialization, or file I/O fails.
+    pub fn init(project_name: Option<&str>) -> Result<Self, ConfigError> {
+        if !Self::exists()? {
+            let config = match project_name {
+                Some(name) => Config::with_default_project(name)?,
+                None => Config::default(),
+            };
+            config.open_database(None)?;
+            config.save()?;
+            return Ok(config);
+        }
+
+        match project_name {
+            Some(_) => Err(ConfigError::AlreadyInitialized),
+            None => {
+                let config = Self::load()?;
+                config.open_database(None)?;
+                Ok(config)
+            }
+        }
+    }
+
+    /// Creates a new project, initializes its database, and persists the updated config.
+    ///
+    /// If saving `config.toml` fails after insertion, the new project entry is
+    /// removed from `self.projects` before returning the error.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::ProjectAlreadyExists`] if a project with the normalized ID
+    /// already exists, or a [`ConfigError`] if database initialization or saving fails.
+    pub fn create_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let (id, project) = Project::create(project_name)?;
+
+        if let Some(project) = self.projects.get(&id) {
+            return Err(ConfigError::ProjectAlreadyExists(project.title.clone()));
+        }
+
+        project.open_database()?;
+        self.projects.insert(id.clone(), project.clone());
+        match self.save() {
+            Ok(_) => Ok(project),
+            Err(err) => {
+                self.projects.remove(&id);
+                Err(err)
+            }
+        }
+    }
+
+    /// Sets the active `default_project` to `project_name` and persists `config.toml`.
+    ///
+    /// Restores the previous `default_project` in memory if saving fails.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::ProjectDNE`] if no matching project exists, or a
+    /// [`ConfigError`] if saving fails.
+    pub fn use_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let id = Project::normalize_id(project_name)?;
+        let project = self.project(Some(&id))?.to_owned();
+
+        let current_default = self.default_project.clone();
+        self.default_project = id;
+        match self.save() {
+            Ok(_) => Ok(project),
+            Err(err) => {
+                self.default_project = current_default;
+                Err(err)
+            }
+        }
+    }
+
+    /// Removes `project_name` from the config, persists `config.toml`, and
+    /// deletes its database file if present.
+    ///
+    /// Refuses to delete the active `default_project`. Restores the entry in
+    /// `self.projects` if saving fails before touching the database file.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::CannotDeleteDefaultProject`] if `project_name` is the
+    /// current default project, [`ConfigError::ProjectDNE`] if it is not found,
+    /// or a [`ConfigError`] if saving or removing the database file fails.
+    pub fn delete_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
+        let id = Project::normalize_id(project_name)?;
+        // Ensure that the user cannot delete the default project and leave a dangling reference
+        if id == self.default_project {
+            return Err(ConfigError::CannotDeleteDefaultProject(id));
+        }
+
+        match self.projects.remove(&id) {
+            Some(project) => match self.save() {
+                Ok(_) => {
+                    project.delete_database_if_exists()?;
+                    Ok(project)
+                }
+                Err(err) => {
+                    self.projects.insert(id.clone(), project.clone());
+                    Err(err)
+                }
+            },
+            None => Err(ConfigError::ProjectDNE(id)),
+        }
+    }
+
+    /// Returns all configured projects sorted deterministically by project key.
+    pub fn list_projects(&self) -> Vec<ProjectMetadata> {
+        let mut projects: Vec<_> = self
+            .projects
+            .iter()
+            .map(|(k, v)| ProjectMetadata {
+                key: k.to_owned(),
+                is_default: k.eq(&self.default_project),
+                project: v.to_owned(),
+            })
+            .collect();
+        projects.sort_by(|a, b| a.key.cmp(&b.key));
+        projects
+    }
 }
 
 impl Default for Config {
@@ -144,17 +288,27 @@ impl Default for Config {
     }
 }
 
+/// Errors returned when loading, mutating, or saving [`Config`].
 #[derive(thiserror::Error, Debug)]
 pub enum ConfigError {
     /// No config file exists yet.
-    #[error("configuration not initialized; run `kabel init` first")]
+    #[error("configuration has not been initialized")]
     NotInitialized,
+    /// The config file already exists.
+    #[error("configuration already initialized")]
+    AlreadyInitialized,
     /// The given default project does not exist in the map of projects.
     #[error("default project '{0}' is not defined in configured projects")]
     DefaultProjectNotDefined(String),
+    /// Deleting the currently active default project is disallowed.
+    #[error("cannot delete default project '{0}'")]
+    CannotDeleteDefaultProject(String),
     /// A project is referenced that does not exist.
     #[error("project '{0}' does not exist")]
     ProjectDNE(String),
+    /// A project being created already exists
+    #[error("project '{0}' already exists in project list")]
+    ProjectAlreadyExists(String),
     /// A supplied project name cannot be used as a valid project ID/filename.
     #[error("invalid project name '{0}'")]
     InvalidProjectName(String),

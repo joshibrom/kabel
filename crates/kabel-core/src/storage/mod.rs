@@ -1,17 +1,18 @@
 //! Storage persistence subsystem.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use directories::ProjectDirs;
 
 use crate::{
-    db::{self, Connection},
+    db::Connection,
     storage::config::{Config, ConfigError},
 };
 
 pub mod config;
 pub mod project;
 
+/// Returns OS-standard application directories for `kabel`, if available.
 pub fn get_project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("dev", "joshibrom", "kabel")
 }
@@ -30,25 +31,21 @@ fn project_db_path(database_name: &str) -> Result<PathBuf, ConfigError> {
     Ok(base.join("projects").join(database_name))
 }
 
+fn select_project<'a>(project: Option<&'a str>, env_project: Option<&'a str>) -> Option<&'a str> {
+    let env_non_empty = env_project.filter(|value| !value.is_empty());
+    project.or(env_non_empty)
+}
+
 /// Opens the target database according to precedence:
-/// explicit `db_path` > explicit `project` > `KABEL_PROJECT` env var > configured default project.
+/// explicit `project` > `KABEL_PROJECT` env var > configured default project.
 ///
 /// ## Errors
 ///
 /// Returns a [`ConfigError`] if config loading, project lookup, or opening the
 /// SQLite database fails.
-pub fn open_database(
-    project: Option<&str>,
-    db_path: Option<&Path>,
-) -> Result<Connection, ConfigError> {
-    if let Some(path) = db_path {
-        return Ok(db::open_path(path)?);
-    }
-
-    let env_project = std::env::var("KABEL_PROJECT")
-        .ok()
-        .filter(|value| !value.is_empty());
-    let selected = project.or(env_project.as_deref());
+pub fn open_database(project: Option<&str>) -> Result<Connection, ConfigError> {
+    let env_project = std::env::var("KABEL_PROJECT").ok();
+    let selected = select_project(project, env_project.as_deref());
     Config::load()?.open_database(selected)
 }
 
@@ -57,21 +54,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_database_with_explicit_db_path_bypasses_config() {
-        let unique = format!(
-            "kabel-storage-test-{}-{}.db",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        let db_path = std::env::temp_dir().join(unique);
-
-        let conn = open_database(None, Some(&db_path)).expect("explicit db path should open");
-        drop(conn);
-
-        assert!(db_path.exists());
-        let _ = std::fs::remove_file(&db_path);
+    fn select_project_prefers_explicit_arg_then_non_empty_env() {
+        assert_eq!(select_project(Some("garage"), Some("shop")), Some("garage"));
+        assert_eq!(select_project(None, Some("shop")), Some("shop"));
+        assert_eq!(select_project(None, Some("")), None);
+        assert_eq!(select_project(None, None), None);
     }
 }

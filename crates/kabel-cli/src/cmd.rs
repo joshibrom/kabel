@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use clap::{Parser, Subcommand};
 
 #[derive(Parser, Debug)]
@@ -12,17 +10,9 @@ pub struct Cli {
     #[arg(
         long,
         global = true,
-        conflicts_with = "db",
         help = "Project name from config to target"
     )]
     pub project: Option<String>,
-
-    #[arg(
-        long,
-        global = true,
-        help = "Path to a SQLite database file (bypasses project config)"
-    )]
-    pub db: Option<PathBuf>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -36,8 +26,32 @@ pub enum Commands {
         name: Option<String>,
     },
 
+    #[command(subcommand, about = "Manage projects")]
+    Project(ProjectCommand),
+
     #[command(subcommand, about = "Manage panels and panel information")]
     Panel(PanelCommand),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ProjectCommand {
+    #[command(about = "List available projects")]
+    List,
+    #[command(about = "Create a new project")]
+    Create {
+        #[arg(help = "Name of the project to create")]
+        name: String,
+    },
+    #[command(about = "Set a project as the default project")]
+    Use {
+        #[arg(help = "Name of the project to use as default")]
+        name: String,
+    },
+    #[command(about = "Delete a project and its files")]
+    Delete {
+        #[arg(help = "Name of the project to delete")]
+        name: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -102,4 +116,16 @@ pub struct PanelAddCommandArgs {
     pub location: Option<String>,
     #[arg(long, help = "Add comments/notes about this panel")]
     pub notes: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    #[test]
+    fn verify_cli_configuration() {
+        Cli::command().debug_assert();
+    }
 }

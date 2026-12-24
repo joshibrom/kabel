@@ -1,3 +1,5 @@
+//! Project metadata and per-project SQLite database lifecycle helpers.
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +9,7 @@ use crate::{
     storage::config::ConfigError,
 };
 
+/// A configured `kabel` project and its associated SQLite database filename.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Project {
     pub title: String,
@@ -87,6 +90,40 @@ impl Project {
     pub fn open_database(&self) -> Result<Connection, ConfigError> {
         Ok(db::open_path(&self.db_path()?)?)
     }
+
+    /// Deletes this project's SQLite database file from disk.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::ProjectDirsNotFound`] if the data directory cannot
+    /// be resolved, or [`ConfigError::IOError`] if removing the file fails
+    /// (including when the file does not exist).
+    pub fn delete_database(&self) -> Result<(), ConfigError> {
+        Ok(std::fs::remove_file(self.db_path()?)?)
+    }
+
+    /// Deletes this project's SQLite database file if it exists on disk,
+    /// ignoring [`std::io::ErrorKind::NotFound`].
+    ///
+    /// ## Errors
+    ///
+    /// Returns a [`ConfigError`] if path resolution fails or removing the file
+    /// fails for a reason other than the file not existing.
+    pub fn delete_database_if_exists(&self) -> Result<(), ConfigError> {
+        match self.delete_database() {
+            Ok(()) => Ok(()),
+            Err(ConfigError::IOError(err)) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+/// Summary view of a configured [`Project`] including its normalized key and default status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectMetadata {
+    pub key: String,
+    pub is_default: bool,
+    pub project: Project,
 }
 
 #[cfg(test)]
