@@ -1,29 +1,14 @@
-use kabel_core::storage::{
-    config::{Config, ConfigError},
-    project::Project,
-};
+use kabel_core::storage::{config::Config, project::Project};
 
 use super::ActionResult;
 
 pub fn init(project_name: Option<String>) -> ActionResult {
-    if !Config::exists()? {
-        let config = match project_name.as_deref() {
-            Some(name) => Config::with_default_project(name)?,
-            None => Config::default(),
-        };
-        config.open_database(None)?;
-        config.save()?;
-        println!(
-            "Initialized configuration with default project '{}'.",
-            config.default_project
-        );
-        return Ok(());
-    }
-
-    match project_name {
-        Some(_) => Err(ConfigError::AlreadyInitialized.into()),
-        None => Ok(()),
-    }
+    let config = Config::init(project_name.as_deref())?;
+    println!(
+        "Initialized configuration with default project '{}'.",
+        config.default_project
+    );
+    Ok(())
 }
 
 pub fn create(project_name: String) -> ActionResult {

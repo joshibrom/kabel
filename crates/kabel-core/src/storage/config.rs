@@ -125,6 +125,42 @@ impl Config {
 
         Ok(())
     }
+
+    /// Initializes configuration and the default project database.
+    ///
+    /// If no configuration exists yet, creates one using `project_name` (or the
+    /// built-in default `"shop"`) as the default project, initializes its
+    /// database, and writes `config.toml`.
+    ///
+    /// If configuration already exists and `project_name` is `None`, loads the
+    /// existing configuration and ensures the default project's database is
+    /// initialized and up to date.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::AlreadyInitialized`] if configuration already
+    /// exists and a `project_name` was provided, or a [`ConfigError`] if
+    /// validation, database initialization, or file I/O fails.
+    pub fn init(project_name: Option<&str>) -> Result<Self, ConfigError> {
+        if !Self::exists()? {
+            let config = match project_name {
+                Some(name) => Config::with_default_project(name)?,
+                None => Config::default(),
+            };
+            config.open_database(None)?;
+            config.save()?;
+            return Ok(config);
+        }
+
+        match project_name {
+            Some(_) => Err(ConfigError::AlreadyInitialized),
+            None => {
+                let config = Self::load()?;
+                config.open_database(None)?;
+                Ok(config)
+            }
+        }
+    }
 }
 
 impl Default for Config {
@@ -147,7 +183,7 @@ impl Default for Config {
 #[derive(thiserror::Error, Debug)]
 pub enum ConfigError {
     /// No config file exists yet.
-    #[error("configuration not initialized; run `kabel init` first")]
+    #[error("configuration has not been initialized")]
     NotInitialized,
     /// The config file already exists.
     #[error("configuration already initialized")]
