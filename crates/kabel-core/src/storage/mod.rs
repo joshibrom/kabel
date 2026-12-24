@@ -12,6 +12,7 @@ use crate::{
 pub mod config;
 pub mod project;
 
+/// Returns OS-standard application directories for `kabel`, if available.
 pub fn get_project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("dev", "joshibrom", "kabel")
 }

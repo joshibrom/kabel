@@ -1,3 +1,5 @@
+//! User configuration persistence and project registry management.
+
 use std::{collections::HashMap, path::PathBuf};
 
 use rusqlite::Connection;
@@ -8,6 +10,7 @@ use crate::{
     storage::project::{Project, ProjectMetadata},
 };
 
+/// Application-wide configuration stored in `config.toml`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
     pub default_project: String,
@@ -28,11 +31,12 @@ impl Config {
         })
     }
 
-    /// Looks up a configured project by ID, falling back to `default_project`.
+    /// Looks up a configured project by ID or name, falling back to `default_project`.
     ///
     /// ## Errors
     ///
-    /// Returns [`ConfigError::ProjectDNE`] if the target project is not configured.
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_id` is invalid, or
+    /// [`ConfigError::ProjectDNE`] if the target project is not configured.
     pub fn project(&self, project_id: Option<&str>) -> Result<&Project, ConfigError> {
         let id = project_id.unwrap_or(&self.default_project);
         self.projects
@@ -193,6 +197,15 @@ impl Config {
         }
     }
 
+    /// Sets the active `default_project` to `project_name` and persists `config.toml`.
+    ///
+    /// Restores the previous `default_project` in memory if saving fails.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::ProjectDNE`] if no matching project exists, or a
+    /// [`ConfigError`] if saving fails.
     pub fn use_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
         let id = Project::normalize_id(project_name)?;
         let project = self.project(Some(&id))?.to_owned();
@@ -208,6 +221,18 @@ impl Config {
         }
     }
 
+    /// Removes `project_name` from the config, persists `config.toml`, and
+    /// deletes its database file if present.
+    ///
+    /// Refuses to delete the active `default_project`. Restores the entry in
+    /// `self.projects` if saving fails before touching the database file.
+    ///
+    /// ## Errors
+    ///
+    /// Returns [`ConfigError::InvalidProjectName`] if `project_name` is invalid,
+    /// [`ConfigError::CannotDeleteDefaultProject`] if `project_name` is the
+    /// current default project, [`ConfigError::ProjectDNE`] if it is not found,
+    /// or a [`ConfigError`] if saving or removing the database file fails.
     pub fn delete_project(&mut self, project_name: &str) -> Result<Project, ConfigError> {
         let id = Project::normalize_id(project_name)?;
         // Ensure that the user cannot delete the default project and leave a dangling reference
@@ -230,6 +255,7 @@ impl Config {
         }
     }
 
+    /// Returns all configured projects sorted deterministically by project key.
     pub fn list_projects(&self) -> Vec<ProjectMetadata> {
         let mut projects: Vec<_> = self
             .projects
@@ -262,6 +288,7 @@ impl Default for Config {
     }
 }
 
+/// Errors returned when loading, mutating, or saving [`Config`].
 #[derive(thiserror::Error, Debug)]
 pub enum ConfigError {
     /// No config file exists yet.
@@ -273,6 +300,7 @@ pub enum ConfigError {
     /// The given default project does not exist in the map of projects.
     #[error("default project '{0}' is not defined in configured projects")]
     DefaultProjectNotDefined(String),
+    /// Deleting the currently active default project is disallowed.
     #[error("cannot delete default project '{0}'")]
     CannotDeleteDefaultProject(String),
     /// A project is referenced that does not exist.
