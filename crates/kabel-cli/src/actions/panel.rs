@@ -3,7 +3,11 @@ use kabel_core::{
     domain::{breaker::ConsumesSlots, panel::NewPanel, wiring::WiringSpec},
 };
 
-use crate::{actions::ActionResult, cmd::PanelAddCommandArgs, presentation};
+use crate::{
+    actions::ActionResult,
+    cmd::{PanelAddCommandArgs, PanelUpdateCommandArgs},
+    presentation,
+};
 
 pub fn add(conn: &Connection, args: PanelAddCommandArgs) -> ActionResult {
     let new_panel = NewPanel {
@@ -27,6 +31,76 @@ pub fn add(conn: &Connection, args: PanelAddCommandArgs) -> ActionResult {
         panel.name, panel.code, panel.id
     );
     Ok(())
+}
+
+pub fn update(conn: &Connection, args: PanelUpdateCommandArgs) -> ActionResult {
+    let mut panel = db::repositories::panel::get_panel(conn, &args.panel_id)?.ok_or_else(|| {
+        db::DatabaseError::NotFound {
+            entity: "panel",
+            key: args.panel_id,
+        }
+    })?;
+
+    let mut changed = false;
+    changed |= apply_required_field(&mut panel.code, args.code);
+    changed |= apply_required_field(&mut panel.name, args.name);
+    changed |= apply_opt_field(&mut panel.zone, args.zone, args.clear_zone);
+    changed |= apply_required_field(&mut panel.bus_rating_amps, args.bus_amps);
+    changed |= apply_opt_field(&mut panel.main_breaker_amps, args.main_amps, args.mlo);
+    changed |= apply_required_field(&mut panel.slot_count, args.slots);
+    changed |= apply_opt_field(&mut panel.location, args.location, args.clear_location);
+    changed |= apply_opt_field(&mut panel.notes, args.notes, args.clear_notes);
+
+    if args.pon {
+        panel.plug_on_neutral = true;
+        changed = true;
+    } else if args.no_pon {
+        panel.plug_on_neutral = false;
+        changed = true;
+    }
+
+    if args.top_level {
+        panel.parent_breaker_id = None;
+        panel.feeder_wiring = WiringSpec::default();
+        panel.feeder_status = None;
+        changed = true;
+    } else if let Some(parent_id) = args.parent {
+        panel.parent_breaker_id = Some(parent_id);
+        changed = true;
+    }
+
+    if !changed {
+        anyhow::bail!("no update options specified; see `kabel panel update --help`");
+    }
+
+    let panel = db::repositories::panel::update_panel(conn, &panel)?;
+
+    println!(
+        "Updated panel '{}' [{}] (id {})",
+        panel.name, panel.code, panel.id
+    );
+    Ok(())
+}
+
+fn apply_required_field<T>(target: &mut T, value: Option<T>) -> bool {
+    if let Some(val) = value {
+        *target = val;
+        true
+    } else {
+        false
+    }
+}
+
+fn apply_opt_field<T>(target: &mut Option<T>, value: Option<T>, clear: bool) -> bool {
+    if clear {
+        *target = None;
+        true
+    } else if let Some(val) = value {
+        *target = Some(val);
+        true
+    } else {
+        false
+    }
 }
 
 pub fn delete(conn: &Connection, panel_id: String) -> ActionResult {
@@ -313,5 +387,188 @@ mod tests {
 
         delete(&conn, main.id.to_string()).unwrap();
         assert_eq!(get_panel(&conn, "MAIN").unwrap(), None);
+    }
+
+    fn base_update_args(panel_id: &str) -> PanelUpdateCommandArgs {
+        PanelUpdateCommandArgs {
+            panel_id: panel_id.to_owned(),
+            parent: None,
+            top_level: false,
+            code: None,
+            name: None,
+            zone: None,
+            clear_zone: false,
+            bus_amps: None,
+            main_amps: None,
+            mlo: false,
+            slots: None,
+            pon: false,
+            no_pon: false,
+            location: None,
+            clear_location: false,
+            notes: None,
+            clear_notes: false,
+        }
+    }
+
+    #[test]
+    fn update_modifies_and_clears_panel_fields() {
+        use kabel_core::domain::{panel::NewPanel, wiring::InstallStatus};
+
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("MAIN"),
+                name: String::from("Main Service"),
+                zone: Some(String::from("HOME")),
+                bus_amps: 200,
+                main_amps: Some(200),
+                slots: 40,
+                plug_on_neutral: true,
+                location: Some(String::from("Garage")),
+                notes: Some(String::from("Primary")),
+            },
+        )
+        .unwrap();
+        let main = get_panel(&conn, "MAIN").unwrap().unwrap();
+        let feeder = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: main.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+                breaker_type: BreakerType::SubpanelFeed,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let sub = db::repositories::panel::add_panel(
+            &conn,
+            &NewPanel {
+                code: String::from("SUB1"),
+                name: String::from("Shop Sub"),
+                zone: Some(String::from("SHOP")),
+                location: Some(String::from("West Wall")),
+                bus_rating_amps: 125,
+                main_breaker_amps: Some(125),
+                slot_count: 24,
+                plug_on_neutral: true,
+                parent_breaker_id: Some(feeder.id),
+                feeder_wiring: WiringSpec::default(),
+                feeder_status: Some(InstallStatus::Planned),
+                notes: Some(String::from("Old note")),
+            },
+        )
+        .unwrap();
+
+        update(
+            &conn,
+            PanelUpdateCommandArgs {
+                code: Some(String::from("SUB2")),
+                name: Some(String::from("CNC Sub")),
+                clear_zone: true,
+                bus_amps: Some(150),
+                mlo: true,
+                slots: Some(30),
+                no_pon: true,
+                clear_location: true,
+                clear_notes: true,
+                top_level: true,
+                ..base_update_args("SUB1")
+            },
+        )
+        .unwrap();
+
+        let updated = db::repositories::panel::get_panel_by_id(&conn, sub.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.code, "SUB2");
+        assert_eq!(updated.name, "CNC Sub");
+        assert_eq!(updated.zone, None);
+        assert_eq!(updated.bus_rating_amps, 150);
+        assert_eq!(updated.main_breaker_amps, None);
+        assert_eq!(updated.slot_count, 30);
+        assert!(!updated.plug_on_neutral);
+        assert_eq!(updated.location, None);
+        assert_eq!(updated.notes, None);
+        assert_eq!(updated.parent_breaker_id, None);
+        assert_eq!(updated.feeder_status, None);
+
+        // Re-attaching to feeder and enabling PoN works too.
+        update(
+            &conn,
+            PanelUpdateCommandArgs {
+                parent: Some(feeder.id),
+                pon: true,
+                main_amps: Some(100),
+                zone: Some(String::from("CNC")),
+                location: Some(String::from("Bay 2")),
+                notes: Some(String::from("Updated")),
+                ..base_update_args("SUB2")
+            },
+        )
+        .unwrap();
+
+        let reattached = get_panel(&conn, "SUB2").unwrap().unwrap();
+        assert_eq!(reattached.parent_breaker_id, Some(feeder.id));
+        assert!(reattached.plug_on_neutral);
+        assert_eq!(reattached.main_breaker_amps, Some(100));
+        assert_eq!(reattached.zone.as_deref(), Some("CNC"));
+        assert_eq!(reattached.location.as_deref(), Some("Bay 2"));
+        assert_eq!(reattached.notes.as_deref(), Some("Updated"));
+    }
+
+    #[test]
+    fn update_rejects_noop_and_missing_panel() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        let missing = update(
+            &conn,
+            PanelUpdateCommandArgs {
+                name: Some(String::from("Test")),
+                ..base_update_args("NOPE")
+            },
+        )
+        .unwrap_err();
+        assert!(
+            missing
+                .downcast_ref::<db::DatabaseError>()
+                .is_some_and(|err| matches!(
+                    err,
+                    db::DatabaseError::NotFound {
+                        entity: "panel",
+                        ..
+                    }
+                ))
+        );
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("MAIN"),
+                name: String::from("Main"),
+                zone: None,
+                bus_amps: 200,
+                main_amps: Some(200),
+                slots: 40,
+                plug_on_neutral: true,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let noop = update(&conn, base_update_args("MAIN")).unwrap_err();
+        assert!(noop.to_string().contains("no update options specified"));
     }
 }

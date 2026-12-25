@@ -65,10 +65,7 @@ pub enum PanelCommand {
         panel_id: String,
     },
     #[command(about = "Update panel information")]
-    Update {
-        #[arg(help = "ID of the panel to update")]
-        panel_id: String,
-    },
+    Update(Box<PanelUpdateCommandArgs>),
     #[command(
         about = "Delete a panel that has no branch circuits or downstream subpanels",
         long_about = "Delete a panel and any unused breakers installed in it. Fails if any breaker in the panel feeds a branch circuit or downstream subpanel."
@@ -115,6 +112,99 @@ pub struct PanelAddCommandArgs {
     pub location: Option<String>,
     #[arg(long, help = "Add comments/notes about this panel")]
     pub notes: Option<String>,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct PanelUpdateCommandArgs {
+    #[arg(help = "ID, code, or name of the panel to update")]
+    pub panel_id: String,
+    #[arg(
+        short = 'p',
+        long,
+        conflicts_with = "top_level",
+        help = "Set parent feeder breaker ID (converts to or moves a subpanel)"
+    )]
+    pub parent: Option<i64>,
+    #[arg(
+        long = "top-level",
+        conflicts_with = "parent",
+        help = "Detach from parent breaker and make this a top-level panel"
+    )]
+    pub top_level: bool,
+    #[arg(
+        short,
+        long,
+        help = "Update short uppercase prefix (e.g. MAIN, SUB1)"
+    )]
+    pub code: Option<String>,
+    #[arg(short, long, help = "Update the name of this panel")]
+    pub name: Option<String>,
+    #[arg(
+        short,
+        long,
+        conflicts_with = "clear_zone",
+        help = "Update area/zone tag for generated labels (e.g. SHOP)"
+    )]
+    pub zone: Option<String>,
+    #[arg(
+        long = "clear-zone",
+        conflicts_with = "zone",
+        help = "Clear the panel's area/zone tag"
+    )]
+    pub clear_zone: bool,
+    #[arg(long = "amps", help = "Update bus rating in amps of this panel")]
+    pub bus_amps: Option<u32>,
+    #[arg(
+        long = "main-amps",
+        conflicts_with = "mlo",
+        help = "Update main breaker rating in amps"
+    )]
+    pub main_amps: Option<u32>,
+    #[arg(
+        long = "mlo",
+        conflicts_with = "main_amps",
+        help = "Clear main breaker rating (mark as Main Lug Only)"
+    )]
+    pub mlo: bool,
+    #[arg(long, help = "Update the number of slots in this panel")]
+    pub slots: Option<u32>,
+    #[arg(
+        long = "pon",
+        conflicts_with = "no_pon",
+        help = "Enable Plug-on Neutral (PoN) support"
+    )]
+    pub pon: bool,
+    #[arg(
+        long = "no-pon",
+        conflicts_with = "pon",
+        help = "Disable Plug-on Neutral (PoN) support"
+    )]
+    pub no_pon: bool,
+    #[arg(
+        short,
+        long,
+        conflicts_with = "clear_location",
+        help = "Update the physical location of this panel"
+    )]
+    pub location: Option<String>,
+    #[arg(
+        long = "clear-location",
+        conflicts_with = "location",
+        help = "Clear the panel's physical location"
+    )]
+    pub clear_location: bool,
+    #[arg(
+        long,
+        conflicts_with = "clear_notes",
+        help = "Update comments/notes about this panel"
+    )]
+    pub notes: Option<String>,
+    #[arg(
+        long = "clear-notes",
+        conflicts_with = "notes",
+        help = "Clear comments/notes on this panel"
+    )]
+    pub clear_notes: bool,
 }
 
 #[cfg(test)]
