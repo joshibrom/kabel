@@ -29,6 +29,22 @@ pub fn add(conn: &Connection, args: PanelAddCommandArgs) -> ActionResult {
     Ok(())
 }
 
+pub fn delete(conn: &Connection, panel_id: String) -> ActionResult {
+    let panel = db::repositories::panel::get_panel(conn, &panel_id)?.ok_or_else(|| {
+        db::DatabaseError::NotFound {
+            entity: "panel",
+            key: panel_id,
+        }
+    })?;
+    db::repositories::panel::delete_panel(conn, panel.id)?;
+
+    println!(
+        "Deleted panel '{}' [{}] (id {})",
+        panel.name, panel.code, panel.id
+    );
+    Ok(())
+}
+
 pub fn list(conn: &Connection, panel_id: Option<String>) -> ActionResult {
     match format_list(conn, panel_id.as_deref())? {
         Some(table) => print!("{table}"),
@@ -207,5 +223,95 @@ mod tests {
         let scoped_table = format_list(&conn, Some("MAIN")).unwrap().unwrap();
         assert!(!scoped_table.contains("Main Service"));
         assert!(scoped_table.contains("Shop Subpanel"));
+    }
+
+    #[test]
+    fn delete_removes_unused_panel_and_rejects_missing_or_restricted_panel() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        let missing = delete(&conn, String::from("NOPE")).unwrap_err();
+        assert!(
+            missing
+                .downcast_ref::<db::DatabaseError>()
+                .is_some_and(|err| matches!(
+                    err,
+                    db::DatabaseError::NotFound {
+                        entity: "panel",
+                        ..
+                    }
+                ))
+        );
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("MAIN"),
+                name: String::from("Main Service"),
+                zone: None,
+                bus_amps: 200,
+                main_amps: Some(200),
+                slots: 40,
+                plug_on_neutral: true,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+        let main = get_panel(&conn, "MAIN").unwrap().unwrap();
+
+        let feeder = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: main.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+                breaker_type: BreakerType::SubpanelFeed,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: Some(feeder.id),
+                code: String::from("SUB1"),
+                name: String::from("Shop Subpanel"),
+                zone: None,
+                bus_amps: 125,
+                main_amps: None,
+                slots: 24,
+                plug_on_neutral: false,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let restricted = delete(&conn, String::from("MAIN")).unwrap_err();
+        assert!(
+            restricted
+                .downcast_ref::<db::DatabaseError>()
+                .is_some_and(|err| matches!(
+                    err,
+                    db::DatabaseError::DeleteRestricted {
+                        entity: "panel",
+                        ..
+                    }
+                ))
+        );
+
+        // Deleting SUB1 leaves only the unused feeder breaker in MAIN, which cascades cleanly.
+        delete(&conn, String::from("SUB1")).unwrap();
+        assert_eq!(get_panel(&conn, "SUB1").unwrap(), None);
+
+        delete(&conn, main.id.to_string()).unwrap();
+        assert_eq!(get_panel(&conn, "MAIN").unwrap(), None);
     }
 }

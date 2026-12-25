@@ -69,9 +69,12 @@ pub enum PanelCommand {
         #[arg(help = "ID of the panel to update")]
         panel_id: String,
     },
-    #[command(about = "Delete an empty/unused panel")]
+    #[command(
+        about = "Delete a panel that has no branch circuits or downstream subpanels",
+        long_about = "Delete a panel and any unused breakers installed in it. Fails if any breaker in the panel feeds a branch circuit or downstream subpanel."
+    )]
     Delete {
-        #[arg(help = "ID of the panel to delete")]
+        #[arg(help = "ID, code, or name of the panel to delete")]
         panel_id: String,
     },
 }

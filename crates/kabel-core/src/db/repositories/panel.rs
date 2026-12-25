@@ -185,8 +185,27 @@ pub fn update_panel(conn: &Connection, panel: &Panel) -> ActionResult<Panel> {
     })
 }
 
+/// Deletes a panel by ID along with any unused breakers installed in it.
+///
+/// ## Errors
+///
+/// Returns [`DatabaseError::NotFound`] if no panel exists with `id`, or
+/// [`DatabaseError::DeleteRestricted`] if any breaker in the panel still feeds
+/// a branch circuit or downstream subpanel.
 pub fn delete_panel(conn: &Connection, id: DbKey) -> ActionResult<()> {
-    let deleted = conn.execute("DELETE FROM panels WHERE id = ?1", params![id])?;
+    let deleted = match conn.execute("DELETE FROM panels WHERE id = ?1", params![id]) {
+        Ok(count) => count,
+        Err(rusqlite::Error::SqliteFailure(err, _))
+            if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            return Err(DatabaseError::DeleteRestricted {
+                entity: "panel",
+                key: id.to_string(),
+                reason: "it still has branch circuits or feeds downstream subpanels",
+            });
+        }
+        Err(err) => return Err(err.into()),
+    };
     if deleted == 0 {
         return Err(DatabaseError::NotFound {
             entity: "panel",
@@ -309,5 +328,132 @@ mod tests {
             delete_panel(&conn, 9999),
             Err(DatabaseError::NotFound { entity: "panel", .. })
         ));
+    }
+
+    #[test]
+    fn delete_panel_cascades_unused_breakers_and_restricts_active_circuits_or_subpanels() {
+        use crate::{
+            db::repositories::{
+                breaker::{add_breaker, get_breakers_for_panel},
+                circuit::add_circuit,
+            },
+            domain::{
+                branch_circuit::{NewBranchCircuit, Voltage},
+                breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+            },
+        };
+
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        let main = add_panel(&conn, &sample_main_panel()).unwrap();
+
+        // Unused breaker should cascade-delete with the panel.
+        add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: main.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::One,
+                rating_amps: Some(20),
+                breaker_type: BreakerType::Standard,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+        delete_panel(&conn, main.id).unwrap();
+        assert!(get_breakers_for_panel(&conn, main.id).unwrap().is_empty());
+
+        // Panel with a branch circuit is restricted.
+        let with_circuit = add_panel(&conn, &sample_main_panel()).unwrap();
+        let circuit_breaker = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: with_circuit.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::One,
+                rating_amps: Some(15),
+                breaker_type: BreakerType::Standard,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+        add_circuit(
+            &conn,
+            &NewBranchCircuit {
+                breaker_id: circuit_breaker.id,
+                tag: None,
+                name: String::from("Lighting"),
+                short_name: None,
+                voltage: Voltage::V120,
+                branch_wiring: WiringSpec::default(),
+                termination: None,
+                branch_status: InstallStatus::Planned,
+                zone: None,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        assert!(matches!(
+            delete_panel(&conn, with_circuit.id),
+            Err(DatabaseError::DeleteRestricted {
+                entity: "panel",
+                ..
+            })
+        ));
+        assert!(get_panel_by_id(&conn, with_circuit.id).unwrap().is_some());
+
+        // Panel feeding a downstream subpanel is restricted.
+        let feeder = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: with_circuit.id,
+                slot_start: 2,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+                breaker_type: BreakerType::SubpanelFeed,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+        let sub = add_panel(
+            &conn,
+            &NewPanel {
+                code: String::from("SUB1"),
+                name: String::from("Subpanel"),
+                zone: None,
+                location: None,
+                bus_rating_amps: 125,
+                main_breaker_amps: None,
+                slot_count: 24,
+                plug_on_neutral: false,
+                parent_breaker_id: Some(feeder.id),
+                feeder_wiring: WiringSpec::default(),
+                feeder_status: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        assert!(matches!(
+            delete_panel(&conn, with_circuit.id),
+            Err(DatabaseError::DeleteRestricted {
+                entity: "panel",
+                ..
+            })
+        ));
+        delete_panel(&conn, sub.id).unwrap();
     }
 }

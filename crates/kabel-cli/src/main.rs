@@ -54,6 +54,6 @@ fn run_cmd_panel(conn: &Connection, pc: PanelCommand) -> ActionResult {
         PanelCommand::List { panel_id } => actions::panel::list(conn, panel_id),
         PanelCommand::Show { panel_id } => todo!(),
         PanelCommand::Update { panel_id } => todo!(),
-        PanelCommand::Delete { panel_id } => todo!(),
+        PanelCommand::Delete { panel_id } => actions::panel::delete(conn, panel_id),
     }
 }

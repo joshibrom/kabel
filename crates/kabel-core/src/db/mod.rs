@@ -29,6 +29,12 @@ pub enum DatabaseError {
     Io(#[from] std::io::Error),
     #[error("{entity} '{key}' was not found")]
     NotFound { entity: &'static str, key: String },
+    #[error("cannot delete {entity} '{key}': {reason}")]
+    DeleteRestricted {
+        entity: &'static str,
+        key: String,
+        reason: &'static str,
+    },
     #[error(transparent)]
     PanelValidation(#[from] PanelValidationError),
     #[error(transparent)]
