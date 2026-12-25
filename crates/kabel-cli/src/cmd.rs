@@ -7,11 +7,7 @@ use clap::{Parser, Subcommand};
     about = "Tracking system for electrical wiring"
 )]
 pub struct Cli {
-    #[arg(
-        long,
-        global = true,
-        help = "Project name from config to target"
-    )]
+    #[arg(long, global = true, help = "Project name from config to target")]
     pub project: Option<String>,
 
     #[command(subcommand)]

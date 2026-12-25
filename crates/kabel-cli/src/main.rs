@@ -8,6 +8,7 @@ use crate::{
 
 pub mod actions;
 pub mod cmd;
+pub mod presentation;
 
 fn main() {
     let cli = Cli::parse();
@@ -50,7 +51,7 @@ fn run_cmd_project(pc: ProjectCommand) -> ActionResult {
 fn run_cmd_panel(conn: &Connection, pc: PanelCommand) -> ActionResult {
     match pc {
         PanelCommand::Add(args) => actions::panel::add(conn, *args),
-        PanelCommand::List { panel_id } => todo!(),
+        PanelCommand::List { panel_id } => actions::panel::list(conn, panel_id),
         PanelCommand::Show { panel_id } => todo!(),
         PanelCommand::Update { panel_id } => todo!(),
         PanelCommand::Delete { panel_id } => todo!(),
