@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::fmt::{Display, Write as _};
 
 use kabel_core::{
     db::{
@@ -181,6 +181,8 @@ fn format_list(conn: &Connection, panel_id: Option<&str>) -> anyhow::Result<Opti
 pub fn show(conn: &Connection, panel_id: String) -> ActionResult {
     let details = db::queries::panel::get_panel_details(conn, &panel_id)?;
     print!("{}", format_show_header(&details));
+    println!("\n\nSCHEDULE:");
+    println!("{}", format_panel_schedule(&details));
     Ok(())
 }
 
@@ -263,6 +265,57 @@ fn format_feeder_specs(wiring: &WiringSpec) -> Vec<String> {
         parts.push(raceway.clone());
     }
     parts
+}
+
+fn format_panel_schedule(details: &PanelDetails) -> String {
+    let mut out = String::new();
+
+    let widths = get_schedule_widths();
+    format_schedule_row(
+        &mut out,
+        ["LEFT (ODD)", "SLOT", "LEG", "SLOT", "RIGHT (EVEN)"],
+        widths,
+    );
+    format_schedule_row(&mut out, widths.map(|w| "-".repeat(w)), widths);
+
+    let mut leg = 'A';
+    for i in (1..details.summary.panel.slot_count).step_by(2) {
+        format_schedule_row(
+            &mut out,
+            [
+                "[empty]".into(),
+                i.to_string(),
+                format!(" {leg} "),
+                (i + 1).to_string(),
+                "[empty]".into(),
+            ],
+            widths,
+        );
+        leg = if leg == 'A' { 'B' } else { 'A' };
+    }
+
+    out
+}
+
+fn format_schedule_row(out: &mut String, data: [impl Display; 5], widths: [usize; 5]) {
+    let _ = writeln!(
+        out,
+        "{:<w1$}  {:<w2$}  {:w3$}  {:>w4$}  {:>w5$}",
+        data[0],
+        data[1],
+        data[2],
+        data[3],
+        data[4],
+        w1 = widths[0],
+        w2 = widths[1],
+        w3 = widths[2],
+        w4 = widths[3],
+        w5 = widths[4]
+    );
+}
+
+const fn get_schedule_widths() -> [usize; 5] {
+    [24, 4, 3, 4, 24]
 }
 
 fn s_or_nil_mark(s: Option<&str>) -> &str {
@@ -745,5 +798,12 @@ mod tests {
                 sub.id
             )
         );
+    }
+
+    #[test]
+    fn schedule_column_widths_are_equal() {
+        let widths = get_schedule_widths();
+        assert_eq!(widths[0], widths[4]);
+        assert_eq!(widths[1], widths[3]);
     }
 }
