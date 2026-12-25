@@ -30,7 +30,22 @@ pub fn add(conn: &Connection, args: PanelAddCommandArgs) -> ActionResult {
 }
 
 pub fn list(conn: &Connection, panel_id: Option<String>) -> ActionResult {
-    let summary = db::queries::panel::list_panel_summaries(conn, panel_id.as_deref())?;
+    match format_list(conn, panel_id.as_deref())? {
+        Some(table) => print!("{table}"),
+        None => match panel_id {
+            Some(scope) => println!("No subpanels fed by '{scope}'."),
+            None => println!("No panels found."),
+        },
+    }
+
+    Ok(())
+}
+
+fn format_list(conn: &Connection, panel_id: Option<&str>) -> anyhow::Result<Option<String>> {
+    let summary = db::queries::panel::list_panel_summaries(conn, panel_id)?;
+    if summary.is_empty() {
+        return Ok(None);
+    }
 
     const N_COLS: usize = 9;
     let headers: [&str; N_COLS] = [
@@ -81,18 +96,18 @@ pub fn list(conn: &Connection, panel_id: Option<String>) -> ActionResult {
         })
         .collect();
 
-    if !rows.is_empty() {
-        presentation::table::print_table(headers, rows);
-    } else {
-        println!("No panels found.");
-    }
-
-    Ok(())
+    Ok(Some(presentation::table::format_table(headers, rows)))
 }
 
 #[cfg(test)]
 mod tests {
-    use kabel_core::db::{self, repositories::panel::get_panel};
+    use kabel_core::{
+        db::{
+            self,
+            repositories::{breaker::add_breaker, panel::get_panel},
+        },
+        domain::breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+    };
 
     use super::*;
 
@@ -122,5 +137,75 @@ mod tests {
         assert_eq!(stored.main_breaker_amps, Some(200));
         assert_eq!(stored.slot_count, 40);
         assert!(stored.plug_on_neutral);
+    }
+
+    #[test]
+    fn format_list_handles_empty_and_scoped_panel_tables() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        assert_eq!(format_list(&conn, None).unwrap(), None);
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("MAIN"),
+                name: String::from("Main Service"),
+                zone: None,
+                bus_amps: 200,
+                main_amps: Some(200),
+                slots: 40,
+                plug_on_neutral: true,
+                location: Some(String::from("North Wall")),
+                notes: None,
+            },
+        )
+        .unwrap();
+        let main = get_panel(&conn, "MAIN").unwrap().unwrap();
+        assert_eq!(format_list(&conn, Some("MAIN")).unwrap(), None);
+
+        let feeder = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: main.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+                breaker_type: BreakerType::SubpanelFeed,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: Some(feeder.id),
+                code: String::from("SUB1"),
+                name: String::from("Shop Subpanel"),
+                zone: Some(String::from("SHOP")),
+                bus_amps: 125,
+                main_amps: None,
+                slots: 24,
+                plug_on_neutral: false,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let all_table = format_list(&conn, None).unwrap().unwrap();
+        assert!(all_table.contains("MAIN  Main Service"));
+        assert!(all_table.contains("200 / 200"));
+        assert!(all_table.contains("2/40"));
+        assert!(all_table.contains("125 / MLO"));
+        assert!(all_table.contains("MAIN:1-3 (100)"));
+
+        let scoped_table = format_list(&conn, Some("MAIN")).unwrap().unwrap();
+        assert!(!scoped_table.contains("Main Service"));
+        assert!(scoped_table.contains("Shop Subpanel"));
     }
 }
