@@ -5,7 +5,7 @@ use kabel_core::{
         self, Connection,
         queries::panel::{PanelDetails, ParentFeedSummary},
     },
-    domain::{breaker::ConsumesSlots, panel::NewPanel, wiring::WiringSpec},
+    domain::{breaker::ConsumesSlots, leg::Leg, panel::NewPanel, wiring::WiringSpec},
 };
 
 use crate::{
@@ -278,20 +278,18 @@ fn format_panel_schedule(details: &PanelDetails) -> String {
     );
     format_schedule_row(&mut out, widths.map(|w| "-".repeat(w)), widths);
 
-    let mut leg = 'A';
-    for i in (1..details.summary.panel.slot_count).step_by(2) {
+    for i in (1..=details.summary.panel.slot_count).step_by(2) {
         format_schedule_row(
             &mut out,
             [
                 "[empty]".into(),
                 i.to_string(),
-                format!(" {leg} "),
+                format!(" {} ", Leg::from(i)),
                 (i + 1).to_string(),
                 "[empty]".into(),
             ],
             widths,
         );
-        leg = if leg == 'A' { 'B' } else { 'A' };
     }
 
     out
