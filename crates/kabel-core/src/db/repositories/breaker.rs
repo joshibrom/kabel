@@ -40,6 +40,22 @@ fn row_to_breaker(row: &Row<'_>) -> rusqlite::Result<Breaker> {
     })
 }
 
+/// Lists all breakers across all panels, ordered by `panel_id`, `slot_start`, and `sub_slot`.
+///
+/// ## Errors
+///
+/// Returns a [`DatabaseError`] if the query fails or stored enum values are invalid.
+pub fn get_breakers(conn: &Connection) -> ActionResult<Vec<Breaker>> {
+    let sql = format!(
+        "SELECT {BREAKER_COLUMNS} FROM breakers ORDER BY panel_id, slot_start, sub_slot"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let breakers = stmt
+        .query_map([], row_to_breaker)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(breakers)
+}
+
 pub fn get_breakers_for_panel(conn: &Connection, panel_id: DbKey) -> ActionResult<Vec<Breaker>> {
     let sql = format!(
         "SELECT {BREAKER_COLUMNS} FROM breakers WHERE panel_id = ?1 ORDER BY slot_start, sub_slot"
@@ -276,6 +292,10 @@ mod tests {
         );
         assert_eq!(
             get_breakers_for_panel(&conn, panel_id).unwrap(),
+            vec![standard.clone(), spd.clone()]
+        );
+        assert_eq!(
+            get_breakers(&conn).unwrap(),
             vec![standard.clone(), spd.clone()]
         );
 

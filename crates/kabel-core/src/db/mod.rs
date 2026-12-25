@@ -16,6 +16,7 @@ use crate::{
 };
 
 pub mod migrations;
+pub mod queries;
 pub mod repositories;
 
 #[derive(thiserror::Error, Debug)]
@@ -126,8 +127,11 @@ mod tests {
         )
         .expect("insert should succeed");
 
-        conn.execute("UPDATE panels SET name = 'Shop Main' WHERE code = 'MAIN'", [])
-            .expect("update should succeed");
+        conn.execute(
+            "UPDATE panels SET name = 'Shop Main' WHERE code = 'MAIN'",
+            [],
+        )
+        .expect("update should succeed");
 
         let (created_at, updated_at): (String, String) = conn
             .query_row(
