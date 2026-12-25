@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::{
     db::{
         DatabaseError,
-        repositories::{ActionResult, get_opt_enum},
+        repositories::{ActionResult, breaker::get_breakers_for_panel, get_opt_enum},
     },
     domain::{
         DbKey, Timestamps,
@@ -123,6 +123,8 @@ pub fn add_panel(conn: &Connection, panel: &NewPanel) -> ActionResult<Panel> {
 
 pub fn update_panel(conn: &Connection, panel: &Panel) -> ActionResult<Panel> {
     panel.validate()?;
+    let installed = get_breakers_for_panel(conn, panel.id)?;
+    panel.validate_installed_breakers(&installed)?;
 
     let wire_gauge = panel.feeder_wiring.wire_gauge.map(|g| g.to_string());
     let conductor_material = panel
@@ -455,5 +457,58 @@ mod tests {
             })
         ));
         delete_panel(&conn, sub.id).unwrap();
+    }
+
+    #[test]
+    fn update_panel_rejects_shrinking_slots_or_disabling_pon_with_installed_breakers() {
+        use crate::{
+            db::repositories::breaker::add_breaker,
+            domain::{
+                breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+                panel::PanelValidationError,
+            },
+        };
+
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        let panel = add_panel(&conn, &sample_main_panel()).unwrap();
+
+        // 2-pole PoN breaker at slot 19 occupies [19, 21].
+        add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: panel.id,
+                slot_start: 19,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: None,
+                breaker_type: BreakerType::Spd,
+                plug_on_neutral: true,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let mut shrunk = panel.clone();
+        shrunk.slot_count = 20;
+        assert!(matches!(
+            update_panel(&conn, &shrunk),
+            Err(DatabaseError::PanelValidation(
+                PanelValidationError::SlotsBelowInstalledBreaker {
+                    new_slots: 20,
+                    occupied_slot: 21,
+                }
+            ))
+        ));
+
+        let mut non_pon = panel;
+        non_pon.plug_on_neutral = false;
+        assert!(matches!(
+            update_panel(&conn, &non_pon),
+            Err(DatabaseError::PanelValidation(
+                PanelValidationError::PlugOnNeutralInUse
+            ))
+        ));
     }
 }
