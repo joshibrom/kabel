@@ -1,5 +1,10 @@
+use std::fmt::Write as _;
+
 use kabel_core::{
-    db::{self, Connection},
+    db::{
+        self, Connection,
+        queries::panel::{PanelDetails, ParentFeedSummary},
+    },
     domain::{breaker::ConsumesSlots, panel::NewPanel, wiring::WiringSpec},
 };
 
@@ -148,7 +153,7 @@ fn format_list(conn: &Connection, panel_id: Option<&str>) -> anyhow::Result<Opti
                 ps.panel.id.to_string(),
                 ps.panel.code,
                 ps.panel.name,
-                ps.panel.zone.unwrap_or_else(|| "-".into()),
+                s_or_nil_mark(ps.panel.zone.as_deref()).to_owned(),
                 format!(
                     "{} / {}",
                     ps.panel.bus_rating_amps,
@@ -162,31 +167,106 @@ fn format_list(conn: &Connection, panel_id: Option<&str>) -> anyhow::Result<Opti
                 } else {
                     "no".into()
                 },
-                if let Some(parent) = ps.parent_feed {
-                    let amps = match parent.rating_amps {
-                        Some(n) => format!(" ({n})"),
-                        None => String::new(),
-                    };
-                    format!(
-                        "{}:{}{}",
-                        parent.panel_code,
-                        parent
-                            .occupied_slots()
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<String>>()
-                            .join("-"),
-                        amps
-                    )
-                } else {
-                    "-".into()
-                },
-                ps.panel.location.unwrap_or_else(|| "-".into()),
+                ps.parent_feed
+                    .as_ref()
+                    .map_or_else(|| "-".into(), format_parent_feed),
+                s_or_nil_mark(ps.panel.location.as_deref()).to_owned(),
             ]
         })
         .collect();
 
     Ok(Some(presentation::table::format_table(headers, rows)))
+}
+
+pub fn show(conn: &Connection, panel_id: String) -> ActionResult {
+    let details = db::queries::panel::get_panel_details(conn, &panel_id)?;
+    print!("{}", format_show_header(&details));
+    Ok(())
+}
+
+fn format_show_header(details: &PanelDetails) -> String {
+    let panel = &details.summary.panel;
+    let main_rating = panel
+        .main_breaker_amps
+        .map_or_else(|| String::from("MLO"), |amps| format!("{amps}A"));
+
+    let mut out = String::new();
+    let _ = writeln!(out, "{} [{}] (id {})", panel.name, panel.code, panel.id);
+    let _ = writeln!(
+        out,
+        "Zone: {} | Location: {}",
+        s_or_nil_mark(panel.zone.as_deref()),
+        s_or_nil_mark(panel.location.as_deref()),
+    );
+    let _ = writeln!(
+        out,
+        "Bus: {}A | Main: {} | Slots: {}/{} used | PoN: {}",
+        panel.bus_rating_amps,
+        main_rating,
+        details.summary.used_slots,
+        panel.slot_count,
+        if panel.plug_on_neutral { "yes" } else { "no" },
+    );
+
+    if let Some(ref feed) = details.summary.parent_feed {
+        let mut feeder_specs = format_feeder_specs(&panel.feeder_wiring);
+        if let Some(status) = panel.feeder_status {
+            feeder_specs.push(format!("[{status}]"));
+        }
+        if feeder_specs.is_empty() {
+            let _ = writeln!(out, "Fed by: {}", format_parent_feed(feed));
+        } else {
+            let _ = writeln!(
+                out,
+                "Fed by: {} — {}",
+                format_parent_feed(feed),
+                feeder_specs.join(" ")
+            );
+        }
+    }
+
+    if let Some(ref notes) = panel.notes {
+        let _ = writeln!(out, "Notes: {notes}");
+    }
+
+    out
+}
+
+fn format_parent_feed(parent: &ParentFeedSummary) -> String {
+    let slots = parent
+        .occupied_slots()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<String>>()
+        .join("-");
+    match parent.rating_amps {
+        Some(amps) => format!("{}:{slots} ({amps}A)", parent.panel_code),
+        None => format!("{}:{slots}", parent.panel_code),
+    }
+}
+
+fn format_feeder_specs(wiring: &WiringSpec) -> Vec<String> {
+    let mut parts = Vec::new();
+    if let Some(gauge) = wiring.wire_gauge {
+        parts.push(format!("{gauge} AWG"));
+    }
+    if let Some(material) = wiring.conductor_material {
+        parts.push(material.to_string());
+    }
+    if let Some(cable) = wiring.cable_type {
+        parts.push(cable.to_string());
+    }
+    if let Some(count) = wiring.conductor_count {
+        parts.push(format!("{count}-cond"));
+    }
+    if let Some(ref raceway) = wiring.raceway {
+        parts.push(raceway.clone());
+    }
+    parts
+}
+
+fn s_or_nil_mark(s: Option<&str>) -> &str {
+    s.unwrap_or("-")
 }
 
 #[cfg(test)]
@@ -292,7 +372,7 @@ mod tests {
         assert!(all_table.contains("200 / 200"));
         assert!(all_table.contains("2/40"));
         assert!(all_table.contains("125 / MLO"));
-        assert!(all_table.contains("MAIN:1-3 (100)"));
+        assert!(all_table.contains("MAIN:1-3 (100A)"));
 
         let scoped_table = format_list(&conn, Some("MAIN")).unwrap().unwrap();
         assert!(!scoped_table.contains("Main Service"));
@@ -570,5 +650,100 @@ mod tests {
 
         let noop = update(&conn, base_update_args("MAIN")).unwrap_err();
         assert!(noop.to_string().contains("no update options specified"));
+    }
+
+    #[test]
+    fn format_show_header_renders_top_level_and_subpanel_headers() {
+        use kabel_core::domain::{
+            panel::NewPanel,
+            wiring::{CableType, ConductorMaterial, InstallStatus, WireGauge},
+        };
+
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("MAIN"),
+                name: String::from("Main Service"),
+                zone: None,
+                bus_amps: 200,
+                main_amps: Some(200),
+                slots: 40,
+                plug_on_neutral: true,
+                location: Some(String::from("Garage")),
+                notes: None,
+            },
+        )
+        .unwrap();
+        let main = get_panel(&conn, "MAIN").unwrap().unwrap();
+        let feeder = add_breaker(
+            &conn,
+            &NewBreaker {
+                panel_id: main.id,
+                slot_start: 1,
+                sub_slot: SubSlot::Full,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+                breaker_type: BreakerType::SubpanelFeed,
+                plug_on_neutral: false,
+                label_override: None,
+                box_label_override: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let sub = db::repositories::panel::add_panel(
+            &conn,
+            &NewPanel {
+                code: String::from("SUB1"),
+                name: String::from("Shop Subpanel"),
+                zone: Some(String::from("SHOP")),
+                location: Some(String::from("West Wall")),
+                bus_rating_amps: 125,
+                main_breaker_amps: None,
+                slot_count: 24,
+                plug_on_neutral: false,
+                parent_breaker_id: Some(feeder.id),
+                feeder_wiring: WiringSpec {
+                    wire_gauge: Some(WireGauge::Awg2),
+                    conductor_material: Some(ConductorMaterial::Aluminum),
+                    cable_type: Some(CableType::Se),
+                    conductor_count: Some(4),
+                    raceway: Some(String::from("1-1/4\" EMT")),
+                },
+                feeder_status: Some(InstallStatus::RoughedIn),
+                notes: Some(String::from("Shop feed")),
+            },
+        )
+        .unwrap();
+
+        let main_details = db::queries::panel::get_panel_details(&conn, "MAIN").unwrap();
+        let main_header = format_show_header(&main_details);
+        assert_eq!(
+            main_header,
+            format!(
+                "Main Service [MAIN] (id {})\n\
+                 Zone: - | Location: Garage\n\
+                 Bus: 200A | Main: 200A | Slots: 2/40 used | PoN: yes\n",
+                main.id
+            )
+        );
+
+        let sub_details = db::queries::panel::get_panel_details(&conn, "SUB1").unwrap();
+        let sub_header = format_show_header(&sub_details);
+        assert_eq!(
+            sub_header,
+            format!(
+                "Shop Subpanel [SUB1] (id {})\n\
+                 Zone: SHOP | Location: West Wall\n\
+                 Bus: 125A | Main: MLO | Slots: 0/24 used | PoN: no\n\
+                 Fed by: MAIN:1-3 (100A) — 2 AWG aluminum SER 4-cond 1-1/4\" EMT [roughed_in]\n\
+                 Notes: Shop feed\n",
+                sub.id
+            )
+        );
     }
 }

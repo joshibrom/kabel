@@ -50,6 +50,89 @@ pub struct PanelSummary {
     pub parent_feed: Option<ParentFeedSummary>,
 }
 
+/// Detailed view of a [`Panel`] for `panel show`, including summary metadata,
+/// installed breakers, and direct downstream subpanels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelDetails {
+    /// Panel record, physical slot usage, and optional upstream feeder metadata.
+    pub summary: PanelSummary,
+    /// Breakers and slot-occupying devices installed in this panel, ordered by slot.
+    pub breakers: Vec<Breaker>,
+    /// Direct child subpanels fed by breakers in this panel.
+    pub children: Vec<PanelSummary>,
+}
+
+/// Fetches detailed information for the panel identified by `identifier`
+/// (numeric ID, short `code`, or full `name`).
+///
+/// ## Errors
+///
+/// Returns [`DatabaseError::NotFound`] if `identifier` does not match any panel,
+/// or a [`DatabaseError`] if querying panels or breakers fails.
+pub fn get_panel_details(
+    conn: &Connection,
+    identifier: &str,
+) -> Result<PanelDetails, DatabaseError> {
+    let panel = db::repositories::panel::get_panel(conn, identifier)?.ok_or_else(|| {
+        DatabaseError::NotFound {
+            entity: "panel",
+            key: identifier.to_owned(),
+        }
+    })?;
+
+    let breakers = db::repositories::breaker::get_breakers_for_panel(conn, panel.id)?;
+    let used_slots = count_used_slots(&breakers);
+
+    let parent_feed = match panel.parent_breaker_id {
+        Some(breaker_id) => {
+            if let Some(parent_breaker) =
+                db::repositories::breaker::get_breaker_by_id(conn, breaker_id)?
+                && let Some(parent_panel) =
+                    db::repositories::panel::get_panel_by_id(conn, parent_breaker.panel_id)?
+            {
+                Some(ParentFeedSummary {
+                    panel_id: parent_panel.id,
+                    panel_code: parent_panel.code,
+                    slot_start: parent_breaker.slot_start,
+                    pole_count: parent_breaker.pole_count,
+                    rating_amps: parent_breaker.rating_amps,
+                })
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+
+    let children = list_panel_summaries(conn, Some(&panel.id.to_string()))?
+        .into_iter()
+        .filter(|child| {
+            child
+                .parent_feed
+                .as_ref()
+                .is_some_and(|feed| feed.panel_id == panel.id)
+        })
+        .collect();
+
+    Ok(PanelDetails {
+        summary: PanelSummary {
+            panel,
+            used_slots,
+            parent_feed,
+        },
+        breakers,
+        children,
+    })
+}
+
+fn count_used_slots(breakers: &[Breaker]) -> u32 {
+    let mut occupied = HashSet::new();
+    for breaker in breakers {
+        occupied.extend(breaker.occupied_slots());
+    }
+    u32::try_from(occupied.len()).unwrap_or(u32::MAX)
+}
+
 /// Lists panel summaries in database ID order, optionally scoped to downstream
 /// subpanels (direct and nested descendants) of the panel identified by `scope`.
 ///
@@ -330,6 +413,81 @@ mod tests {
         let err = list_panel_summaries(&conn, Some("NOPE")).unwrap_err();
         assert!(matches!(
             err,
+            DatabaseError::NotFound {
+                entity: "panel",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn get_panel_details_returns_summary_breakers_and_direct_children() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+
+        let main = add_panel(&conn, &new_panel("MAIN", "Main Service", 40, None)).unwrap();
+        let main_feed = add_breaker(
+            &conn,
+            &new_breaker(
+                main.id,
+                1,
+                SubSlot::Full,
+                PoleCount::Two,
+                Some(100),
+                BreakerType::SubpanelFeed,
+            ),
+        )
+        .unwrap();
+        let sub1 = add_panel(
+            &conn,
+            &new_panel("SUB1", "Shop Subpanel", 24, Some(main_feed.id)),
+        )
+        .unwrap();
+        let sub1_feed = add_breaker(
+            &conn,
+            &new_breaker(
+                sub1.id,
+                2,
+                SubSlot::Full,
+                PoleCount::Two,
+                Some(60),
+                BreakerType::SubpanelFeed,
+            ),
+        )
+        .unwrap();
+        let _sub2 = add_panel(
+            &conn,
+            &new_panel("SUB2", "CNC Subpanel", 12, Some(sub1_feed.id)),
+        )
+        .unwrap();
+
+        // Direct children only for MAIN (SUB1, not grandchild SUB2).
+        let main_details = get_panel_details(&conn, "MAIN").unwrap();
+        assert_eq!(main_details.summary.panel.id, main.id);
+        assert_eq!(main_details.summary.used_slots, 2);
+        assert_eq!(main_details.summary.parent_feed, None);
+        assert_eq!(main_details.breakers.len(), 1);
+        assert_eq!(main_details.children.len(), 1);
+        assert_eq!(main_details.children[0].panel.code, "SUB1");
+
+        // Subpanel includes parent_feed + its own direct child SUB2.
+        let sub1_details = get_panel_details(&conn, "Shop Subpanel").unwrap();
+        assert_eq!(sub1_details.summary.used_slots, 2);
+        assert_eq!(
+            sub1_details.summary.parent_feed,
+            Some(ParentFeedSummary {
+                panel_id: main.id,
+                panel_code: String::from("MAIN"),
+                slot_start: 1,
+                pole_count: PoleCount::Two,
+                rating_amps: Some(100),
+            })
+        );
+        assert_eq!(sub1_details.children.len(), 1);
+        assert_eq!(sub1_details.children[0].panel.code, "SUB2");
+
+        let missing = get_panel_details(&conn, "NOPE").unwrap_err();
+        assert!(matches!(
+            missing,
             DatabaseError::NotFound {
                 entity: "panel",
                 ..

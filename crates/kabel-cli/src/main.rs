@@ -52,7 +52,7 @@ fn run_cmd_panel(conn: &Connection, pc: PanelCommand) -> ActionResult {
     match pc {
         PanelCommand::Add(args) => actions::panel::add(conn, *args),
         PanelCommand::List { panel_id } => actions::panel::list(conn, panel_id),
-        PanelCommand::Show { panel_id } => todo!(),
+        PanelCommand::Show { panel_id } => actions::panel::show(conn, panel_id),
         PanelCommand::Update(args) => actions::panel::update(conn, *args),
         PanelCommand::Delete { panel_id } => actions::panel::delete(conn, panel_id),
     }
