@@ -8,6 +8,7 @@ use crate::{
     domain::{
         DbKey, Timestamps,
         breaker::{Breaker, NewBreaker, PoleCount, SubSlot, validate_panel_placement},
+        slot::Slot,
     },
 };
 
@@ -76,7 +77,7 @@ pub fn get_breaker_by_id(conn: &Connection, id: DbKey) -> ActionResult<Option<Br
 pub fn get_breaker_by_slot(
     conn: &Connection,
     panel_id: DbKey,
-    slot_start: u32,
+    slot_start: Slot,
     sub_slot: SubSlot,
 ) -> ActionResult<Option<Breaker>> {
     let sql = format!(
@@ -252,7 +253,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -269,7 +270,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 2.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,
@@ -285,7 +286,7 @@ mod tests {
         assert_eq!(spd.rating_amps, None);
         assert_eq!(spd.breaker_type, BreakerType::Spd);
         assert_eq!(
-            get_breaker_by_slot(&conn, panel_id, 2, SubSlot::Full).unwrap(),
+            get_breaker_by_slot(&conn, panel_id, Slot::new(2).unwrap(), SubSlot::Full).unwrap(),
             Some(spd.clone())
         );
         assert_eq!(
@@ -317,7 +318,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -334,7 +335,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 3.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(3).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -348,15 +349,15 @@ mod tests {
         assert!(matches!(
             overlap,
             Err(DatabaseError::BreakerValidation(
-                BreakerValidationError::SlotOverlap { slot: 3, .. }
-            ))
+                BreakerValidationError::SlotOverlap { slot, .. }
+            )) if slot == Slot::new(3).unwrap()
         ));
 
         let pon_rejected = add_breaker(
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 2.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,
@@ -383,7 +384,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),

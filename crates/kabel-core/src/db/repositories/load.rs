@@ -171,6 +171,7 @@ mod tests {
             branch_circuit::{NewBranchCircuit, Voltage},
             breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
             panel::NewPanel,
+            slot::Slot,
             wiring::{InstallStatus, WiringSpec},
         },
     };
@@ -201,7 +202,7 @@ mod tests {
             conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(15),

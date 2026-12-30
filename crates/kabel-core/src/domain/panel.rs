@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::domain::{
     DbKey, Timestamps,
     breaker::{Breaker, ConsumesSlots},
+    slot::Slot,
     wiring::{InstallStatus, WiringSpec},
 };
 
@@ -62,7 +63,7 @@ pub enum PanelValidationError {
     #[error(
         "cannot reduce slot count to {new_slots}: breaker occupies slot {occupied_slot}"
     )]
-    SlotsBelowInstalledBreaker { new_slots: u32, occupied_slot: u32 },
+    SlotsBelowInstalledBreaker { new_slots: u32, occupied_slot: Slot },
     #[error("cannot disable Plug-on Neutral while PoN breakers are installed")]
     PlugOnNeutralInUse,
 }
@@ -104,7 +105,7 @@ impl Panel {
                 return Err(PanelValidationError::PlugOnNeutralInUse);
             }
             for occupied_slot in breaker.occupied_slots() {
-                if occupied_slot > self.slot_count {
+                if occupied_slot.raw_value() > self.slot_count {
                     return Err(PanelValidationError::SlotsBelowInstalledBreaker {
                         new_slots: self.slot_count,
                         occupied_slot,
@@ -153,7 +154,7 @@ impl NewPanel {
                 return Err(PanelValidationError::PlugOnNeutralInUse);
             }
             for occupied_slot in breaker.occupied_slots() {
-                if occupied_slot > self.slot_count {
+                if occupied_slot.raw_value() > self.slot_count {
                     return Err(PanelValidationError::SlotsBelowInstalledBreaker {
                         new_slots: self.slot_count,
                         occupied_slot,

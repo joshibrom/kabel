@@ -7,6 +7,7 @@ pub mod breaker;
 pub mod circuit_load;
 pub mod leg;
 pub mod panel;
+pub mod slot;
 pub mod wiring;
 
 /// SQLite primary/foreign key identifier type.

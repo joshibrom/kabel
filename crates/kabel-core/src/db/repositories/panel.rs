@@ -346,6 +346,7 @@ mod tests {
             domain::{
                 branch_circuit::{NewBranchCircuit, Voltage},
                 breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+                slot::Slot,
             },
         };
 
@@ -357,7 +358,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -378,7 +379,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: with_circuit.id,
-                slot_start: 1.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(15),
@@ -422,7 +423,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: with_circuit.id,
-                slot_start: 2.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -470,6 +471,7 @@ mod tests {
             domain::{
                 breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
                 panel::PanelValidationError,
+                slot::Slot,
             },
         };
 
@@ -481,7 +483,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 19.try_into().expect("slot position should be valid"),
+                slot_start: Slot::new(19).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,
@@ -501,9 +503,9 @@ mod tests {
             Err(DatabaseError::PanelValidation(
                 PanelValidationError::SlotsBelowInstalledBreaker {
                     new_slots: 20,
-                    occupied_slot: 21,
+                    occupied_slot,
                 }
-            ))
+            )) if occupied_slot == Slot::new(21).unwrap()
         ));
 
         let mut non_pon = panel;

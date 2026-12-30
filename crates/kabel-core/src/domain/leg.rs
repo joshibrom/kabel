@@ -1,45 +1,14 @@
-use std::num::NonZeroU32;
-
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
+use crate::domain::slot::Slot;
+
+/// Bus leg (`A` or `B`) in a US 120/240V split-phase panel.
 #[derive(EnumString, StrDisplay, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[strum(ascii_case_insensitive)]
 pub enum Leg {
     A,
     B,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Slot(pub NonZeroU32);
-
-impl Slot {
-    pub fn raw_value(&self) -> u32 {
-        self.0.get()
-    }
-}
-
-impl TryFrom<u32> for Slot {
-    type Error = SlotValidationError;
-
-    fn try_from(value: u32) -> Result<Self, Self::Error> {
-        Ok(Self(
-            NonZeroU32::new(value).ok_or(SlotValidationError::ZeroSlotStart)?,
-        ))
-    }
-}
-
-impl rusqlite::ToSql for Slot {
-    fn to_sql(&self, a: rusqlite::types::Assign) -> rusqlite::Result<()> {
-        a.assign_int(self.raw_value().into())
-    }
-}
-
-impl rusqlite::types::FromSql for Slot {
-    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        let nz = NonZeroU32::new(value.as_i64()? as u32)
-            .ok_or(rusqlite::types::FromSqlError::InvalidType)?;
-        Ok(Self(nz))
-    }
 }
 
 impl From<Slot> for Leg {
@@ -52,9 +21,26 @@ impl From<Slot> for Leg {
     }
 }
 
-/// Errors produced when validating a [`Slot`] or its placement in a panel.
-#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
-pub enum SlotValidationError {
-    #[error("starting slot cannot be zero")]
-    ZeroSlotStart,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leg_alternates_every_two_slots_in_split_phase_order() {
+        let expected = [
+            (1, Leg::A),
+            (2, Leg::A),
+            (3, Leg::B),
+            (4, Leg::B),
+            (5, Leg::A),
+            (6, Leg::A),
+            (7, Leg::B),
+            (8, Leg::B),
+        ];
+
+        for (raw, leg) in expected {
+            let slot = Slot::new(raw).unwrap();
+            assert_eq!(Leg::from(slot), leg, "slot {raw}");
+        }
+    }
 }
