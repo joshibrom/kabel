@@ -196,15 +196,20 @@ mod tests {
     use std::str::FromStr;
 
     use crate::domain::breaker::SubSlot;
+    use crate::domain::slot::Slot;
     use crate::domain::wiring::{CableType, ConductorMaterial, WireGauge};
 
     use super::*;
 
-    fn sample_breaker(breaker_type: BreakerType, pole_count: PoleCount, amps: Option<u32>) -> Breaker {
+    fn sample_breaker(
+        breaker_type: BreakerType,
+        pole_count: PoleCount,
+        amps: Option<u32>,
+    ) -> Breaker {
         Breaker {
             id: 10,
             panel_id: 1,
-            slot_start: 1,
+            slot_start: Slot::new(1).unwrap(),
             sub_slot: SubSlot::Full,
             pole_count,
             rating_amps: amps,

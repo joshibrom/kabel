@@ -11,7 +11,7 @@ use crate::{
     db::migrations::MigrationError,
     domain::{
         branch_circuit::CircuitValidationError, breaker::BreakerValidationError,
-        circuit_load::LoadValidationError, panel::PanelValidationError,
+        circuit_load::LoadValidationError, panel::PanelValidationError, slot::SlotValidationError,
     },
 };
 
@@ -43,6 +43,8 @@ pub enum DatabaseError {
     CircuitValidation(#[from] CircuitValidationError),
     #[error(transparent)]
     LoadValidation(#[from] LoadValidationError),
+    #[error(transparent)]
+    SlotValidation(#[from] SlotValidationError),
 }
 
 /// Opens a SQLite database at `path`, creating parent directories if needed,

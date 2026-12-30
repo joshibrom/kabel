@@ -8,6 +8,7 @@ use crate::{
     domain::{
         DbKey, Timestamps,
         breaker::{Breaker, NewBreaker, PoleCount, SubSlot, validate_panel_placement},
+        slot::Slot,
     },
 };
 
@@ -46,9 +47,8 @@ fn row_to_breaker(row: &Row<'_>) -> rusqlite::Result<Breaker> {
 ///
 /// Returns a [`DatabaseError`] if the query fails or stored enum values are invalid.
 pub fn get_breakers(conn: &Connection) -> ActionResult<Vec<Breaker>> {
-    let sql = format!(
-        "SELECT {BREAKER_COLUMNS} FROM breakers ORDER BY panel_id, slot_start, sub_slot"
-    );
+    let sql =
+        format!("SELECT {BREAKER_COLUMNS} FROM breakers ORDER BY panel_id, slot_start, sub_slot");
     let mut stmt = conn.prepare(&sql)?;
     let breakers = stmt
         .query_map([], row_to_breaker)?
@@ -77,7 +77,7 @@ pub fn get_breaker_by_id(conn: &Connection, id: DbKey) -> ActionResult<Option<Br
 pub fn get_breaker_by_slot(
     conn: &Connection,
     panel_id: DbKey,
-    slot_start: u32,
+    slot_start: Slot,
     sub_slot: SubSlot,
 ) -> ActionResult<Option<Breaker>> {
     let sql = format!(
@@ -96,10 +96,11 @@ pub fn get_breaker_by_slot(
 pub fn add_breaker(conn: &Connection, breaker: &NewBreaker) -> ActionResult<Breaker> {
     breaker.validate()?;
 
-    let panel = get_panel_by_id(conn, breaker.panel_id)?.ok_or_else(|| DatabaseError::NotFound {
-        entity: "panel",
-        key: breaker.panel_id.to_string(),
-    })?;
+    let panel =
+        get_panel_by_id(conn, breaker.panel_id)?.ok_or_else(|| DatabaseError::NotFound {
+            entity: "panel",
+            key: breaker.panel_id.to_string(),
+        })?;
     let existing = get_breakers_for_panel(conn, panel.id)?;
     validate_panel_placement(
         breaker,
@@ -140,10 +141,11 @@ pub fn add_breaker(conn: &Connection, breaker: &NewBreaker) -> ActionResult<Brea
 pub fn update_breaker(conn: &Connection, breaker: &Breaker) -> ActionResult<Breaker> {
     breaker.validate()?;
 
-    let panel = get_panel_by_id(conn, breaker.panel_id)?.ok_or_else(|| DatabaseError::NotFound {
-        entity: "panel",
-        key: breaker.panel_id.to_string(),
-    })?;
+    let panel =
+        get_panel_by_id(conn, breaker.panel_id)?.ok_or_else(|| DatabaseError::NotFound {
+            entity: "panel",
+            key: breaker.panel_id.to_string(),
+        })?;
     let existing = get_breakers_for_panel(conn, panel.id)?;
     validate_panel_placement(
         breaker,
@@ -210,10 +212,7 @@ pub fn delete_breaker(conn: &Connection, id: DbKey) -> ActionResult<()> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        db::{
-            self,
-            repositories::panel::add_panel,
-        },
+        db::{self, repositories::panel::add_panel},
         domain::{
             breaker::{BreakerType, BreakerValidationError},
             panel::NewPanel,
@@ -254,7 +253,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -271,7 +270,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 2,
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,
@@ -287,7 +286,7 @@ mod tests {
         assert_eq!(spd.rating_amps, None);
         assert_eq!(spd.breaker_type, BreakerType::Spd);
         assert_eq!(
-            get_breaker_by_slot(&conn, panel_id, 2, SubSlot::Full).unwrap(),
+            get_breaker_by_slot(&conn, panel_id, Slot::new(2).unwrap(), SubSlot::Full).unwrap(),
             Some(spd.clone())
         );
         assert_eq!(
@@ -319,7 +318,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -336,7 +335,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 3,
+                slot_start: Slot::new(3).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -350,15 +349,15 @@ mod tests {
         assert!(matches!(
             overlap,
             Err(DatabaseError::BreakerValidation(
-                BreakerValidationError::SlotOverlap { slot: 3, .. }
-            ))
+                BreakerValidationError::SlotOverlap { slot, .. }
+            )) if slot == Slot::new(3).unwrap()
         ));
 
         let pon_rejected = add_breaker(
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 2,
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,
@@ -385,7 +384,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),

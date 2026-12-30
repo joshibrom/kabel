@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::domain::{
     DbKey, Timestamps,
     breaker::{Breaker, ConsumesSlots},
+    slot::Slot,
     wiring::{InstallStatus, WiringSpec},
 };
 
@@ -59,10 +60,8 @@ pub enum PanelValidationError {
     ZeroSlots,
     #[error("feeder fields require a parent_breaker_id (only subpanels have feeders)")]
     FeederWithoutParent,
-    #[error(
-        "cannot reduce slot count to {new_slots}: breaker occupies slot {occupied_slot}"
-    )]
-    SlotsBelowInstalledBreaker { new_slots: u32, occupied_slot: u32 },
+    #[error("cannot reduce slot count to {new_slots}: breaker occupies slot {occupied_slot}")]
+    SlotsBelowInstalledBreaker { new_slots: u32, occupied_slot: Slot },
     #[error("cannot disable Plug-on Neutral while PoN breakers are installed")]
     PlugOnNeutralInUse,
 }
@@ -104,7 +103,7 @@ impl Panel {
                 return Err(PanelValidationError::PlugOnNeutralInUse);
             }
             for occupied_slot in breaker.occupied_slots() {
-                if occupied_slot > self.slot_count {
+                if occupied_slot.raw_value() > self.slot_count {
                     return Err(PanelValidationError::SlotsBelowInstalledBreaker {
                         new_slots: self.slot_count,
                         occupied_slot,
@@ -134,34 +133,6 @@ impl NewPanel {
             &self.feeder_wiring,
             self.feeder_status,
         )
-    }
-
-    /// Validates that updating this panel does not orphan installed `breakers`
-    /// out of slot bounds or violate Plug-on Neutral compatibility.
-    ///
-    /// ## Errors
-    ///
-    /// Returns [`PanelValidationError::SlotsBelowInstalledBreaker`] or
-    /// [`PanelValidationError::PlugOnNeutralInUse`] if an installed breaker
-    /// would become invalid under the updated panel configuration.
-    pub fn validate_installed_breakers(
-        &self,
-        breakers: &[Breaker],
-    ) -> Result<(), PanelValidationError> {
-        for breaker in breakers {
-            if !self.plug_on_neutral && breaker.plug_on_neutral {
-                return Err(PanelValidationError::PlugOnNeutralInUse);
-            }
-            for occupied_slot in breaker.occupied_slots() {
-                if occupied_slot > self.slot_count {
-                    return Err(PanelValidationError::SlotsBelowInstalledBreaker {
-                        new_slots: self.slot_count,
-                        occupied_slot,
-                    });
-                }
-            }
-        }
-        Ok(())
     }
 }
 

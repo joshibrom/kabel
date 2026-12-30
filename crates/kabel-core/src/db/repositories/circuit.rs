@@ -70,9 +70,8 @@ pub fn get_circuits_for_panel(
     conn: &Connection,
     panel_id: DbKey,
 ) -> ActionResult<Vec<BranchCircuit>> {
-    let sql = format!(
-        "SELECT {CIRCUIT_COLUMNS} FROM branch_circuits WHERE panel_id = ?1 ORDER BY tag"
-    );
+    let sql =
+        format!("SELECT {CIRCUIT_COLUMNS} FROM branch_circuits WHERE panel_id = ?1 ORDER BY tag");
     let mut stmt = conn.prepare(&sql)?;
     let circuits = stmt
         .query_map(params![panel_id], row_to_circuit)?
@@ -298,6 +297,7 @@ mod tests {
             branch_circuit::{CircuitValidationError, Voltage},
             breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
             panel::NewPanel,
+            slot::Slot,
             wiring::{CableType, ConductorMaterial, InstallStatus, WireGauge},
         },
     };
@@ -328,7 +328,7 @@ mod tests {
             conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(15),
@@ -345,7 +345,7 @@ mod tests {
             conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 2,
+                slot_start: Slot::new(2).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(30),
@@ -445,7 +445,10 @@ mod tests {
         updated.branch_wiring.wire_gauge = Some(WireGauge::Awg10);
         let saved = update_circuit(&conn, &updated).unwrap();
         assert!(saved.warnings.is_empty());
-        assert_eq!(saved.circuit.branch_wiring.wire_gauge, Some(WireGauge::Awg10));
+        assert_eq!(
+            saved.circuit.branch_wiring.wire_gauge,
+            Some(WireGauge::Awg10)
+        );
 
         delete_circuit(&conn, saved.circuit.id).unwrap();
         assert_eq!(get_circuits(&conn).unwrap(), vec![c1.circuit]);

@@ -5,7 +5,7 @@ use kabel_core::{
         self, Connection,
         queries::panel::{PanelDetails, ParentFeedSummary},
     },
-    domain::{breaker::ConsumesSlots, leg::Leg, panel::NewPanel, wiring::WiringSpec},
+    domain::{breaker::ConsumesSlots, panel::NewPanel, slot::Slot, wiring::WiringSpec},
 };
 
 use crate::{
@@ -279,14 +279,23 @@ fn format_panel_schedule(details: &PanelDetails) -> String {
     format_schedule_row(&mut out, widths.map(|w| "-".repeat(w)), widths);
 
     for i in (1..=details.summary.panel.slot_count).step_by(2) {
+        let left_slot = Slot::new(i).expect("1-indexed slot should be non-zero");
+        let has_right = i < details.summary.panel.slot_count;
+        let right_slot = if has_right {
+            (i + 1).to_string()
+        } else {
+            String::new()
+        };
+        let right_cell = if has_right { "[empty]" } else { "" };
+
         format_schedule_row(
             &mut out,
             [
                 "[empty]".into(),
-                i.to_string(),
-                format!(" {} ", Leg::from(i)),
-                (i + 1).to_string(),
-                "[empty]".into(),
+                left_slot.to_string(),
+                format!(" {} ", left_slot.leg()),
+                right_slot,
+                right_cell.into(),
             ],
             widths,
         );
@@ -388,7 +397,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -469,7 +478,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -569,7 +578,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -733,7 +742,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: Slot::new(1).unwrap(),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -803,5 +812,39 @@ mod tests {
         let widths = get_schedule_widths();
         assert_eq!(widths[0], widths[4]);
         assert_eq!(widths[1], widths[3]);
+    }
+
+    #[test]
+    fn format_panel_schedule_handles_even_and_odd_slot_counts() {
+        let conn = db::open_in_memory().expect("in-memory db should open");
+        add(
+            &conn,
+            PanelAddCommandArgs {
+                parent: None,
+                code: String::from("ODD3"),
+                name: String::from("Three Slot"),
+                zone: None,
+                bus_amps: 100,
+                main_amps: None,
+                slots: 3,
+                plug_on_neutral: false,
+                location: None,
+                notes: None,
+            },
+        )
+        .unwrap();
+
+        let details = db::queries::panel::get_panel_details(&conn, "ODD3").unwrap();
+        let schedule = format_panel_schedule(&details);
+        let lines: Vec<&str> = schedule.lines().collect();
+
+        // Header + separator + 2 rows (slots 1-2 and slot 3 with blank right side)
+        assert_eq!(lines.len(), 4);
+        assert!(lines[2].contains("1"));
+        assert!(lines[2].contains(" A "));
+        assert!(lines[2].contains("2"));
+        assert!(lines[3].contains("3"));
+        assert!(lines[3].contains(" B "));
+        assert!(!lines[3].contains('4'));
     }
 }
