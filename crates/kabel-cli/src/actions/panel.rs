@@ -5,7 +5,7 @@ use kabel_core::{
         self, Connection,
         queries::panel::{PanelDetails, ParentFeedSummary},
     },
-    domain::{breaker::ConsumesSlots, leg::Leg, panel::NewPanel, slot::Slot, wiring::WiringSpec},
+    domain::{breaker::ConsumesSlots, panel::NewPanel, slot::Slot, wiring::WiringSpec},
 };
 
 use crate::{
@@ -293,7 +293,7 @@ fn format_panel_schedule(details: &PanelDetails) -> String {
             [
                 "[empty]".into(),
                 left_slot.to_string(),
-                format!(" {} ", Leg::from(left_slot)),
+                format!(" {} ", left_slot.leg()),
                 right_slot,
                 right_cell.into(),
             ],

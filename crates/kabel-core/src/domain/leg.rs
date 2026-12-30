@@ -1,3 +1,5 @@
+//! US 120/240V split-phase bus leg (`A`/`B`) types and slot mappings.
+
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
@@ -13,11 +15,7 @@ pub enum Leg {
 
 impl From<Slot> for Leg {
     fn from(value: Slot) -> Self {
-        if ((value.raw_value() - 1) / 2).is_multiple_of(2) {
-            Self::A
-        } else {
-            Self::B
-        }
+        value.leg()
     }
 }
 

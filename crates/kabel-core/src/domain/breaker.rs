@@ -3,10 +3,7 @@
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
-use crate::domain::{
-    DbKey, Timestamps,
-    slot::{Slot, SlotValidationError},
-};
+use crate::domain::{DbKey, Timestamps, slot::Slot};
 
 /// Models any panel-mounted device that occupies one or more US split-phase breaker slots.
 pub trait ConsumesSlots {
@@ -165,8 +162,6 @@ pub enum BreakerType {
 /// Errors produced when validating a [`Breaker`] or its placement in a panel.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum BreakerValidationError {
-    #[error("starting slot cannot be zero")]
-    ZeroSlotStart,
     #[error("tandem sub-slots ('a'/'b') require a 1-pole breaker")]
     ImpossiblePoles,
     #[error("non-SPD breaker rating amps must be greater than zero")]
@@ -183,14 +178,6 @@ pub enum BreakerValidationError {
     SlotOverlap { slot: Slot, sub_slot: SubSlot },
     #[error("panel does not support Plug-on Neutral (PoN) devices")]
     PlugOnNeutralNotSupported,
-}
-
-impl From<SlotValidationError> for BreakerValidationError {
-    fn from(value: SlotValidationError) -> Self {
-        match value {
-            SlotValidationError::ZeroSlotStart => Self::ZeroSlotStart,
-        }
-    }
 }
 
 /// Validates that a breaker fits within `panel_slots`, respects PoN support,
@@ -317,11 +304,6 @@ mod tests {
 
     #[test]
     fn validate_rejects_invalid_slot_pole_and_rating_combinations() {
-        assert_eq!(
-            Slot::try_from(0).map_err(|err| err.into()),
-            Err(BreakerValidationError::ZeroSlotStart)
-        );
-
         let mut tandem_two_pole = valid_standard_breaker();
         tandem_two_pole.sub_slot = SubSlot::B;
         tandem_two_pole.pole_count = PoleCount::Two;
