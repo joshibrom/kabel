@@ -57,9 +57,7 @@ pub fn get_panels(conn: &Connection) -> ActionResult<Vec<Panel>> {
 
 pub fn get_panel_by_id(conn: &Connection, id: DbKey) -> ActionResult<Option<Panel>> {
     let sql = format!("SELECT {PANEL_COLUMNS} FROM panels WHERE id = ?1");
-    Ok(conn
-        .query_row(&sql, params![id], row_to_panel)
-        .optional()?)
+    Ok(conn.query_row(&sql, params![id], row_to_panel).optional()?)
 }
 
 /// Looks up a panel by numeric ID, short `code`, or full `name`.
@@ -324,11 +322,17 @@ mod tests {
         missing.id = 9999;
         assert!(matches!(
             update_panel(&conn, &missing),
-            Err(DatabaseError::NotFound { entity: "panel", .. })
+            Err(DatabaseError::NotFound {
+                entity: "panel",
+                ..
+            })
         ));
         assert!(matches!(
             delete_panel(&conn, 9999),
-            Err(DatabaseError::NotFound { entity: "panel", .. })
+            Err(DatabaseError::NotFound {
+                entity: "panel",
+                ..
+            })
         ));
     }
 
@@ -353,7 +357,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(20),
@@ -374,7 +378,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: with_circuit.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(15),
@@ -418,7 +422,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: with_circuit.id,
-                slot_start: 2,
+                slot_start: 2.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -477,7 +481,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 19,
+                slot_start: 19.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: None,

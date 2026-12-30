@@ -3,12 +3,15 @@
 use serde::{Deserialize, Serialize};
 use strum::{Display as StrDisplay, EnumString};
 
-use crate::domain::{DbKey, Timestamps};
+use crate::domain::{
+    DbKey, Timestamps,
+    leg::{Slot, SlotValidationError},
+};
 
 /// Models any panel-mounted device that occupies one or more US split-phase breaker slots.
 pub trait ConsumesSlots {
     /// Returns the 1-indexed starting breaker slot on the panel.
-    fn slot_start(&self) -> u32;
+    fn slot_start(&self) -> Slot;
 
     /// Returns whether the device occupies 1 or 2 poles.
     fn pole_count(&self) -> PoleCount;
@@ -17,8 +20,8 @@ pub trait ConsumesSlots {
     fn occupied_slots(&self) -> Vec<u32> {
         let slot_start = self.slot_start();
         match self.pole_count() {
-            PoleCount::One => vec![slot_start],
-            PoleCount::Two => vec![slot_start, slot_start + 2],
+            PoleCount::One => vec![slot_start.raw_value()],
+            PoleCount::Two => vec![slot_start.raw_value(), slot_start.raw_value() + 2],
         }
     }
 }
@@ -28,7 +31,7 @@ pub trait ConsumesSlots {
 pub struct Breaker {
     pub id: DbKey,
     pub panel_id: DbKey,
-    pub slot_start: u32,
+    pub slot_start: Slot,
     pub sub_slot: SubSlot,
     pub pole_count: PoleCount,
     pub rating_amps: Option<u32>,
@@ -58,7 +61,7 @@ impl Breaker {
 }
 
 impl ConsumesSlots for Breaker {
-    fn slot_start(&self) -> u32 {
+    fn slot_start(&self) -> Slot {
         self.slot_start
     }
 
@@ -71,7 +74,7 @@ impl ConsumesSlots for Breaker {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct NewBreaker {
     pub panel_id: DbKey,
-    pub slot_start: u32,
+    pub slot_start: Slot,
     pub sub_slot: SubSlot,
     pub pole_count: PoleCount,
     pub rating_amps: Option<u32>,
@@ -100,7 +103,7 @@ impl NewBreaker {
 }
 
 impl ConsumesSlots for NewBreaker {
-    fn slot_start(&self) -> u32 {
+    fn slot_start(&self) -> Slot {
         self.slot_start
     }
 
@@ -182,6 +185,14 @@ pub enum BreakerValidationError {
     PlugOnNeutralNotSupported,
 }
 
+impl From<SlotValidationError> for BreakerValidationError {
+    fn from(value: SlotValidationError) -> Self {
+        match value {
+            SlotValidationError::ZeroSlotStart => Self::ZeroSlotStart,
+        }
+    }
+}
+
 /// Validates that a breaker fits within `panel_slots`, respects PoN support,
 /// and does not overlap any `existing` breakers on the same panel.
 ///
@@ -242,13 +253,13 @@ const fn sub_slots_conflict(a: SubSlot, b: SubSlot) -> bool {
 }
 
 fn validate_breaker_fields(
-    slot_start: u32,
+    slot_start: Slot,
     sub_slot: &SubSlot,
     pole_count: &PoleCount,
     rating_amps: Option<u32>,
     breaker_type: &BreakerType,
 ) -> Result<(), BreakerValidationError> {
-    if slot_start == 0 {
+    if slot_start.raw_value() == 0 {
         return Err(BreakerValidationError::ZeroSlotStart);
     }
 
@@ -274,7 +285,7 @@ mod tests {
     fn valid_standard_breaker() -> NewBreaker {
         NewBreaker {
             panel_id: 1,
-            slot_start: 1,
+            slot_start: 1.try_into().expect("non-zero slot start should be valid"),
             sub_slot: SubSlot::Full,
             pole_count: PoleCount::One,
             rating_amps: Some(20),
@@ -310,10 +321,8 @@ mod tests {
 
     #[test]
     fn validate_rejects_invalid_slot_pole_and_rating_combinations() {
-        let mut zero_slot = valid_standard_breaker();
-        zero_slot.slot_start = 0;
         assert_eq!(
-            zero_slot.validate(),
+            Slot::try_from(0).map_err(|err| err.into()),
             Err(BreakerValidationError::ZeroSlotStart)
         );
 
@@ -355,12 +364,12 @@ mod tests {
         assert_eq!(single.occupied_slots(), vec![1]);
 
         let mut two_pole_odd = valid_standard_breaker();
-        two_pole_odd.slot_start = 1;
+        two_pole_odd.slot_start = 1.try_into().expect("slot position should be valid");
         two_pole_odd.pole_count = PoleCount::Two;
         assert_eq!(two_pole_odd.occupied_slots(), vec![1, 3]);
 
         let mut two_pole_even = valid_standard_breaker();
-        two_pole_even.slot_start = 2;
+        two_pole_even.slot_start = 2.try_into().expect("slot position should be valid");
         two_pole_even.pole_count = PoleCount::Two;
         assert_eq!(two_pole_even.occupied_slots(), vec![2, 4]);
     }
@@ -390,7 +399,7 @@ mod tests {
         let existing_two_pole = Breaker {
             id: 1,
             panel_id: 1,
-            slot_start: 1,
+            slot_start: 1.try_into().expect("slot position should be valid"),
             sub_slot: SubSlot::Full,
             pole_count: PoleCount::Two,
             rating_amps: Some(100),
@@ -407,7 +416,7 @@ mod tests {
         let existing_tandem_a = Breaker {
             id: 2,
             panel_id: 1,
-            slot_start: 5,
+            slot_start: 5.try_into().expect("slot position should be valid"),
             sub_slot: SubSlot::A,
             pole_count: PoleCount::One,
             rating_amps: Some(20),
@@ -425,7 +434,7 @@ mod tests {
 
         // Slot 3 is occupied by the 2-pole breaker at slot 1 ([1, 3]).
         let mut collides_two_pole = valid_standard_breaker();
-        collides_two_pole.slot_start = 3;
+        collides_two_pole.slot_start = 3.try_into().expect("slot position should be valid");
         assert_eq!(
             validate_panel_placement(
                 &collides_two_pole,
@@ -444,7 +453,7 @@ mod tests {
 
         // Tandem B at slot 5 pairs cleanly with existing Tandem A at slot 5.
         let mut tandem_b = valid_standard_breaker();
-        tandem_b.slot_start = 5;
+        tandem_b.slot_start = 5.try_into().expect("slot position should be valid");
         tandem_b.sub_slot = SubSlot::B;
         assert_eq!(
             validate_panel_placement(
@@ -461,7 +470,7 @@ mod tests {
 
         // Full breaker at slot 5 collides with existing Tandem A.
         let mut full_at_5 = valid_standard_breaker();
-        full_at_5.slot_start = 5;
+        full_at_5.slot_start = 5.try_into().expect("slot position should be valid");
         assert_eq!(
             validate_panel_placement(
                 &full_at_5,
@@ -480,7 +489,7 @@ mod tests {
 
         // 2-pole at slot 19 in a 20-slot panel would occupy [19, 21] -> out of bounds.
         let mut oob = valid_standard_breaker();
-        oob.slot_start = 19;
+        oob.slot_start = 19.try_into().expect("slot position should be valid");
         oob.pole_count = PoleCount::Two;
         assert_eq!(
             validate_panel_placement(
@@ -500,7 +509,7 @@ mod tests {
 
         // PoN breaker in a non-PoN panel is rejected.
         let mut pon = valid_standard_breaker();
-        pon.slot_start = 2;
+        pon.slot_start = 2.try_into().expect("slot position should be valid");
         pon.plug_on_neutral = true;
         assert_eq!(
             validate_panel_placement(

@@ -3,9 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::{
     db::{
         DatabaseError,
-        repositories::{
-            ActionResult, breaker::get_breaker_by_id, circuit::get_circuit_by_id,
-        },
+        repositories::{ActionResult, breaker::get_breaker_by_id, circuit::get_circuit_by_id},
     },
     domain::{
         DbKey, Timestamps,
@@ -53,9 +51,7 @@ pub fn get_loads_for_circuit(
 
 pub fn get_load_by_id(conn: &Connection, id: DbKey) -> ActionResult<Option<CircuitLoad>> {
     let sql = format!("SELECT {LOAD_COLUMNS} FROM circuit_loads WHERE id = ?1");
-    Ok(conn
-        .query_row(&sql, params![id], row_to_load)
-        .optional()?)
+    Ok(conn.query_row(&sql, params![id], row_to_load).optional()?)
 }
 
 pub fn add_load(conn: &Connection, load: &NewCircuitLoad) -> ActionResult<SavedLoad> {
@@ -90,11 +86,8 @@ pub fn add_load(conn: &Connection, load: &NewCircuitLoad) -> ActionResult<SavedL
     })?;
 
     let loads = get_loads_for_circuit(conn, circuit.id)?;
-    let warnings = check_circuit_capacity(
-        &loads,
-        circuit.voltage,
-        breaker.and_then(|b| b.rating_amps),
-    )?;
+    let warnings =
+        check_circuit_capacity(&loads, circuit.voltage, breaker.and_then(|b| b.rating_amps))?;
 
     Ok(SavedLoad {
         load: saved,
@@ -147,11 +140,8 @@ pub fn update_load(conn: &Connection, load: &CircuitLoad) -> ActionResult<SavedL
     })?;
 
     let loads = get_loads_for_circuit(conn, circuit.id)?;
-    let warnings = check_circuit_capacity(
-        &loads,
-        circuit.voltage,
-        breaker.and_then(|b| b.rating_amps),
-    )?;
+    let warnings =
+        check_circuit_capacity(&loads, circuit.voltage, breaker.and_then(|b| b.rating_amps))?;
 
     Ok(SavedLoad {
         load: saved,
@@ -211,7 +201,7 @@ mod tests {
             conn,
             &NewBreaker {
                 panel_id: panel.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::One,
                 rating_amps: Some(15),

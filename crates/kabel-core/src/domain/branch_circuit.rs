@@ -200,11 +200,15 @@ mod tests {
 
     use super::*;
 
-    fn sample_breaker(breaker_type: BreakerType, pole_count: PoleCount, amps: Option<u32>) -> Breaker {
+    fn sample_breaker(
+        breaker_type: BreakerType,
+        pole_count: PoleCount,
+        amps: Option<u32>,
+    ) -> Breaker {
         Breaker {
             id: 10,
             panel_id: 1,
-            slot_start: 1,
+            slot_start: 1.try_into().expect("slot position should be valid"),
             sub_slot: SubSlot::Full,
             pole_count,
             rating_amps: amps,

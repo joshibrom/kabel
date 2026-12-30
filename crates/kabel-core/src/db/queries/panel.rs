@@ -9,6 +9,7 @@ use crate::{
     domain::{
         DbKey,
         breaker::{Breaker, ConsumesSlots, PoleCount},
+        leg::Slot,
         panel::Panel,
     },
 };
@@ -21,7 +22,7 @@ pub struct ParentFeedSummary {
     /// Short code of the upstream panel (e.g. `MAIN`).
     pub panel_code: String,
     /// Starting 1-indexed slot number of the feeder breaker on the upstream panel.
-    pub slot_start: u32,
+    pub slot_start: Slot,
     /// Number of poles occupied by the feeder breaker (`1` or `2`).
     pub pole_count: PoleCount,
     /// Optional amperage rating of the feeder breaker.
@@ -29,7 +30,7 @@ pub struct ParentFeedSummary {
 }
 
 impl ConsumesSlots for ParentFeedSummary {
-    fn slot_start(&self) -> u32 {
+    fn slot_start(&self) -> Slot {
         self.slot_start
     }
 
@@ -271,7 +272,7 @@ mod tests {
 
     fn new_breaker(
         panel_id: DbKey,
-        slot_start: u32,
+        slot_start: Slot,
         sub_slot: SubSlot,
         pole_count: PoleCount,
         rating_amps: Option<u32>,
@@ -301,7 +302,7 @@ mod tests {
             &conn,
             &new_breaker(
                 main.id,
-                1,
+                1.try_into().expect("slot position should be valid"),
                 SubSlot::Full,
                 PoleCount::Two,
                 Some(100),
@@ -314,7 +315,7 @@ mod tests {
             &conn,
             &new_breaker(
                 main.id,
-                5,
+                5.try_into().expect("slot position should be valid"),
                 SubSlot::A,
                 PoleCount::One,
                 Some(20),
@@ -326,7 +327,7 @@ mod tests {
             &conn,
             &new_breaker(
                 main.id,
-                5,
+                5.try_into().expect("slot position should be valid"),
                 SubSlot::B,
                 PoleCount::One,
                 Some(15),
@@ -344,7 +345,7 @@ mod tests {
             &conn,
             &new_breaker(
                 sub1.id,
-                2,
+                2.try_into().expect("slot position should be valid"),
                 SubSlot::Full,
                 PoleCount::Two,
                 Some(60),
@@ -373,7 +374,7 @@ mod tests {
             Some(ParentFeedSummary {
                 panel_id: main.id,
                 panel_code: String::from("MAIN"),
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
             })
@@ -386,7 +387,7 @@ mod tests {
             Some(ParentFeedSummary {
                 panel_id: sub1.id,
                 panel_code: String::from("SUB1"),
-                slot_start: 2,
+                slot_start: 2.try_into().expect("slot position should be valid"),
                 pole_count: PoleCount::Two,
                 rating_amps: Some(60),
             })
@@ -429,7 +430,7 @@ mod tests {
             &conn,
             &new_breaker(
                 main.id,
-                1,
+                1.try_into().expect("slot position should be valid"),
                 SubSlot::Full,
                 PoleCount::Two,
                 Some(100),
@@ -446,7 +447,7 @@ mod tests {
             &conn,
             &new_breaker(
                 sub1.id,
-                2,
+                2.try_into().expect("slot position should be valid"),
                 SubSlot::Full,
                 PoleCount::Two,
                 Some(60),
@@ -477,7 +478,7 @@ mod tests {
             Some(ParentFeedSummary {
                 panel_id: main.id,
                 panel_code: String::from("MAIN"),
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
             })
