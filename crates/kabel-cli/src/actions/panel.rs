@@ -5,7 +5,12 @@ use kabel_core::{
         self, Connection,
         queries::panel::{PanelDetails, ParentFeedSummary},
     },
-    domain::{breaker::ConsumesSlots, leg::Leg, panel::NewPanel, wiring::WiringSpec},
+    domain::{
+        breaker::ConsumesSlots,
+        leg::{Leg, Slot},
+        panel::NewPanel,
+        wiring::WiringSpec,
+    },
 };
 
 use crate::{
@@ -284,7 +289,10 @@ fn format_panel_schedule(details: &PanelDetails) -> String {
             [
                 "[empty]".into(),
                 i.to_string(),
-                format!(" {} ", Leg::from(i)),
+                format!(
+                    " {} ",
+                    Leg::from(Slot::try_from(i).expect("slot position should be valid"))
+                ),
                 (i + 1).to_string(),
                 "[empty]".into(),
             ],
@@ -388,7 +396,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -469,7 +477,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -569,7 +577,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
@@ -733,7 +741,7 @@ mod tests {
             &conn,
             &NewBreaker {
                 panel_id: main.id,
-                slot_start: 1,
+                slot_start: 1.try_into().expect("slot position should be valid"),
                 sub_slot: SubSlot::Full,
                 pole_count: PoleCount::Two,
                 rating_amps: Some(100),
