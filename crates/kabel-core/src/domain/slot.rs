@@ -46,6 +46,14 @@ impl fmt::Display for Slot {
     }
 }
 
+impl std::ops::Add<u32> for Slot {
+    type Output = Self;
+
+    fn add(self, rhs: u32) -> Self::Output {
+        Self(self.0.saturating_add(rhs))
+    }
+}
+
 impl From<Slot> for u32 {
     fn from(slot: Slot) -> Self {
         slot.raw_value()
@@ -111,6 +119,7 @@ mod tests {
 
         let s1 = Slot::new(1).unwrap();
         let s3 = s1.next_pole();
+        assert_eq!(s1 + 2, s3);
         assert_eq!(s3.raw_value(), 3);
         assert_eq!(s3.to_string(), "3");
         assert_eq!(s1.leg(), Leg::A);
