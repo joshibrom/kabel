@@ -1,11 +1,11 @@
-use std::fmt::{Display, Write as _};
+use std::fmt::Write as _;
 
 use kabel_core::{
     db::{
         self, Connection,
         queries::panel::{PanelDetails, ParentFeedSummary},
     },
-    domain::{breaker::ConsumesSlots, panel::NewPanel, slot::Slot, wiring::WiringSpec},
+    domain::{breaker::ConsumesSlots, panel::NewPanel, wiring::WiringSpec},
 };
 
 use crate::{
@@ -182,7 +182,7 @@ pub fn show(conn: &Connection, panel_id: String) -> ActionResult {
     let details = db::queries::panel::get_panel_details(conn, &panel_id)?;
     print!("{}", format_show_header(&details));
     println!("\n\nSCHEDULE:");
-    println!("{}", format_panel_schedule(&details));
+    println!("{}", presentation::schedule::format_panel_schedule(&details));
     Ok(())
 }
 
@@ -267,64 +267,6 @@ fn format_feeder_specs(wiring: &WiringSpec) -> Vec<String> {
     parts
 }
 
-fn format_panel_schedule(details: &PanelDetails) -> String {
-    let mut out = String::new();
-
-    let widths = get_schedule_widths();
-    format_schedule_row(
-        &mut out,
-        ["LEFT (ODD)", "SLOT", "LEG", "SLOT", "RIGHT (EVEN)"],
-        widths,
-    );
-    format_schedule_row(&mut out, widths.map(|w| "-".repeat(w)), widths);
-
-    for i in (1..=details.summary.panel.slot_count).step_by(2) {
-        let left_slot = Slot::new(i).expect("1-indexed slot should be non-zero");
-        let has_right = i < details.summary.panel.slot_count;
-        let right_slot = if has_right {
-            (i + 1).to_string()
-        } else {
-            String::new()
-        };
-        let right_cell = if has_right { "[empty]" } else { "" };
-
-        format_schedule_row(
-            &mut out,
-            [
-                "[empty]".into(),
-                left_slot.to_string(),
-                format!(" {} ", left_slot.leg()),
-                right_slot,
-                right_cell.into(),
-            ],
-            widths,
-        );
-    }
-
-    out
-}
-
-fn format_schedule_row(out: &mut String, data: [impl Display; 5], widths: [usize; 5]) {
-    let _ = writeln!(
-        out,
-        "{:<w1$}  {:<w2$}  {:w3$}  {:>w4$}  {:>w5$}",
-        data[0],
-        data[1],
-        data[2],
-        data[3],
-        data[4],
-        w1 = widths[0],
-        w2 = widths[1],
-        w3 = widths[2],
-        w4 = widths[3],
-        w5 = widths[4]
-    );
-}
-
-const fn get_schedule_widths() -> [usize; 5] {
-    [24, 4, 3, 4, 24]
-}
-
 fn s_or_nil_mark(s: Option<&str>) -> &str {
     s.unwrap_or("-")
 }
@@ -336,7 +278,10 @@ mod tests {
             self,
             repositories::{breaker::add_breaker, panel::get_panel},
         },
-        domain::breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+        domain::{
+            breaker::{BreakerType, NewBreaker, PoleCount, SubSlot},
+            slot::Slot,
+        },
     };
 
     use super::*;
@@ -805,46 +750,5 @@ mod tests {
                 sub.id
             )
         );
-    }
-
-    #[test]
-    fn schedule_column_widths_are_equal() {
-        let widths = get_schedule_widths();
-        assert_eq!(widths[0], widths[4]);
-        assert_eq!(widths[1], widths[3]);
-    }
-
-    #[test]
-    fn format_panel_schedule_handles_even_and_odd_slot_counts() {
-        let conn = db::open_in_memory().expect("in-memory db should open");
-        add(
-            &conn,
-            PanelAddCommandArgs {
-                parent: None,
-                code: String::from("ODD3"),
-                name: String::from("Three Slot"),
-                zone: None,
-                bus_amps: 100,
-                main_amps: None,
-                slots: 3,
-                plug_on_neutral: false,
-                location: None,
-                notes: None,
-            },
-        )
-        .unwrap();
-
-        let details = db::queries::panel::get_panel_details(&conn, "ODD3").unwrap();
-        let schedule = format_panel_schedule(&details);
-        let lines: Vec<&str> = schedule.lines().collect();
-
-        // Header + separator + 2 rows (slots 1-2 and slot 3 with blank right side)
-        assert_eq!(lines.len(), 4);
-        assert!(lines[2].contains("1"));
-        assert!(lines[2].contains(" A "));
-        assert!(lines[2].contains("2"));
-        assert!(lines[3].contains("3"));
-        assert!(lines[3].contains(" B "));
-        assert!(!lines[3].contains('4'));
     }
 }
